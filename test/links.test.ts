@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { business } from '../src/data/business';
+import { addressText } from '../src/lib/address';
+import { directionsHref, mailtoHref, telHref } from '../src/lib/links';
+
+describe('telHref', () => {
+  it('writes the business phone as a global tel: URI (RFC 3966, E.164)', () => {
+    expect(telHref(business.phone.e164)).toBe('tel:+16513840011');
+  });
+
+  it('refuses a number that is not E.164', () => {
+    expect(() => telHref('(651) 384-0011')).toThrow();
+    expect(() => telHref('6513840011')).toThrow();
+    expect(() => telHref('+0123')).toThrow();
+  });
+});
+
+describe('mailtoHref', () => {
+  it('writes the business email as a mailto: URI (RFC 6068)', () => {
+    expect(mailtoHref(business.email)).toBe('mailto:mspfleetservice@gmail.com');
+  });
+
+  it('percent-encodes characters an addr-spec may not carry unencoded', () => {
+    expect(mailtoHref('a%b@example.com')).toBe('mailto:a%25b@example.com');
+    expect(mailtoHref('a&b=c@example.com')).toBe('mailto:a%26b%3Dc@example.com');
+    expect(mailtoHref('a?b#c@example.com')).toBe('mailto:a%3Fb%23c@example.com');
+  });
+
+  it('refuses something that is not an address', () => {
+    expect(() => mailtoHref('mspfleetservice')).toThrow();
+    expect(() => mailtoHref('a b@example.com')).toThrow();
+  });
+});
+
+describe('directionsHref', () => {
+  it('links to Google Maps directions to the address, URL-encoded', () => {
+    expect(directionsHref(addressText(business.address))).toBe(
+      'https://www.google.com/maps/dir/?api=1&destination=7837+12th+Ave+S%2C+Bloomington%2C+MN+55425',
+    );
+  });
+
+  it('carries the destination intact', () => {
+    const url = new URL(directionsHref(addressText(business.address)));
+    expect(url.origin).toBe('https://www.google.com');
+    expect(url.pathname).toBe('/maps/dir/');
+    expect(url.searchParams.get('api')).toBe('1');
+    expect(url.searchParams.get('destination')).toBe('7837 12th Ave S, Bloomington, MN 55425');
+  });
+});
+
+describe('address', () => {
+  it('writes the address on one line', () => {
+    expect(addressText(business.address)).toBe('7837 12th Ave S, Bloomington, MN 55425');
+  });
+});

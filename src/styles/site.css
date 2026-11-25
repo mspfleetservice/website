@@ -1,0 +1,391 @@
+/*
+ * The page's one stylesheet. Hind is self-hosted from @fontsource/hind
+ * (SIL Open Font License), Latin subset, weights 500 and 600 only; the page
+ * preloads both files.
+ */
+@font-face {
+  font-family: 'Hind';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/hind/files/hind-latin-500-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+    U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Hind';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/hind/files/hind-latin-600-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+    U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Three inks. Secondary text, seams and tile outlines are white at reduced opacity. */
+  --black: #0A0A0A;
+  --red: #C8102E;
+  --white: #FFFFFF;
+  --white-secondary: rgb(255 255 255 / 0.72);
+  --white-seam: rgb(255 255 255 / 0.24);
+  --white-outline: rgb(255 255 255 / 0.6);
+
+  /*
+   * Type sizes. The middle term of each clamp() is a rem part plus a vw
+   * part, the straight line through the size at 390px and at 1440px wide,
+   * so text grows with browser zoom as well as with the window (WCAG 1.4.4;
+   * failure F94 is a size in viewport units alone). The legend floor is the
+   * largest size at which the email stays on one line at 375px wide.
+   */
+  --font: 'Hind', Frutiger, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --name-size: clamp(2.6rem, 1.3371rem + 5.181vw, 6rem);
+  --description-size: clamp(1.1rem, 0.8771rem + 0.9143vw, 1.7rem);
+  --legend-size: clamp(1.16rem, 0.6623rem + 2.0419vw, 2.5rem);
+  --call-size: clamp(1.7rem, 0.894rem + 3.3067vw, 4rem);
+
+  /* One module: the tile. Gaps, row heights and arrows are fractions of it. */
+  --module: clamp(3rem, 6.4vw, 5.75rem);
+  --gutter: clamp(1.25rem, 3.9vw, 3.5rem);
+  --measure: 100rem;
+  --arrow: calc(var(--module) * 0.7);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  color-scheme: dark;
+  accent-color: var(--red);
+  scrollbar-color: var(--white-outline) var(--black);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--black);
+  color: var(--white);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-block-size: 100vh;
+  min-block-size: 100svh;
+  margin: 0;
+  font-family: var(--font);
+  font-weight: 500;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+address {
+  font-style: normal;
+}
+
+/*
+ * No tap highlight: the pressed state below marks a tap. On iOS, :active
+ * needs a touch listener on the link, which src/scripts/pressed.ts sets.
+ */
+a {
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/*
+ * Selected text is the inversion, white ground and black legend, on every
+ * blade. The ground is white at 99% opacity: WebKit turns an opaque
+ * selection ground into a translucent one and leaves a color that already
+ * carries alpha as it is (blendWithWhite in WebKit's ColorBlending.cpp,
+ * https://github.com/WebKit/WebKit/blob/main/Source/WebCore/platform/graphics/ColorBlending.cpp),
+ * so this ground renders white in WebKit as in Chromium.
+ */
+::selection {
+  background: rgb(255 255 255 / 0.99);
+  color: var(--black);
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Full-bleed blades; above about 105rem the content stops widening at the measure. */
+.head,
+.row {
+  padding-inline-start: max(calc(var(--gutter) + env(safe-area-inset-left, 0px)), calc((100% - var(--measure)) / 2));
+  padding-inline-end: max(calc(var(--gutter) + env(safe-area-inset-right, 0px)), calc((100% - var(--measure)) / 2));
+}
+
+.head {
+  padding-block: calc(var(--gutter) * 1.1 + env(safe-area-inset-top, 0px)) calc(var(--gutter) * 0.9);
+}
+
+.name {
+  font-size: var(--name-size);
+  font-weight: 600;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.description {
+  margin-block-start: 0.6em;
+  font-size: var(--description-size);
+  line-height: 1.25;
+  color: var(--white-secondary);
+  text-wrap: balance;
+}
+
+/* The three rows share the height under the head. */
+.sign {
+  display: grid;
+}
+
+.contact {
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: var(--module) minmax(0, 1fr) auto;
+  column-gap: calc(var(--module) * 0.34);
+  align-items: center;
+  min-block-size: calc(var(--module) * 1.64);
+  padding-block: calc(var(--module) * 0.16);
+  border-block-start: 1px solid var(--white-seam);
+}
+
+.row:last-child {
+  padding-block-end: calc(var(--module) * 0.16 + env(safe-area-inset-bottom, 0px));
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  inline-size: var(--module);
+  block-size: var(--module);
+  border: 1.5px solid var(--tile-edge, var(--white-outline));
+  border-radius: calc(var(--module) * 0.1);
+  background-color: var(--tile-fill, transparent);
+  color: var(--tile-ink, var(--white));
+}
+
+.pictogram {
+  inline-size: 56%;
+  block-size: 56%;
+}
+
+.legend {
+  font-size: var(--legend-size);
+  line-height: 1.1;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * A part of a legend that moves to the next line as a whole: the phone
+ * number, the street, the city line, and the state with its ZIP code. A
+ * line breaks inside a part only when the part alone is wider than the
+ * legend, as the city line is at the narrowest widths.
+ */
+.unit {
+  display: inline-block;
+}
+
+.arrow {
+  justify-self: end;
+  inline-size: var(--arrow);
+  block-size: var(--arrow);
+  color: var(--red);
+  transform: rotate(var(--arrow-turn, 0deg)) translateX(var(--arrow-advance, 0px));
+}
+
+.arrow-up {
+  --arrow-turn: -45deg;
+}
+
+/*
+ * Call: the red blade, directly under the head. The fill is its own layer
+ * under the content and covers the blade's own top edge, so no seam shows
+ * above it, and the row under it draws none either.
+ */
+.row-call {
+  position: relative;
+  isolation: isolate;
+  --tile-fill: var(--white);
+  --tile-edge: var(--white);
+  --tile-ink: var(--red);
+}
+
+.row-call,
+.row-call + .row {
+  border-block-start-color: transparent;
+}
+
+.row-call::before {
+  content: '';
+  position: absolute;
+  inset: -1px 0 0;
+  z-index: -1;
+  background-color: var(--red);
+  transform-origin: 0 50%;
+}
+
+.row-call .legend {
+  font-size: var(--call-size);
+  font-weight: 600;
+}
+
+.row-call .arrow {
+  color: var(--white);
+}
+
+/* States of the three link rows. */
+a.row:focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: -4px;
+}
+
+a.row:focus-visible,
+a.row:active {
+  --tile-fill: var(--white);
+  --tile-edge: var(--white);
+  --tile-ink: var(--black);
+}
+
+a.row-call:focus-visible,
+a.row-call:active {
+  --tile-fill: var(--black);
+  --tile-edge: var(--black);
+  --tile-ink: var(--white);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  a.row:hover {
+    --tile-fill: var(--white);
+    --tile-edge: var(--white);
+    --tile-ink: var(--black);
+  }
+
+  a.row-call:hover {
+    --tile-fill: var(--black);
+    --tile-edge: var(--black);
+    --tile-ink: var(--white);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tile {
+    transition-property: background-color, border-color, color;
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  .arrow {
+    transition: transform 160ms var(--ease-out);
+  }
+
+  a.row:focus-visible .arrow {
+    --arrow-advance: calc(var(--module) * 0.25);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    a.row:hover .arrow {
+      --arrow-advance: calc(var(--module) * 0.25);
+    }
+  }
+
+  a.row:active .arrow {
+    --arrow-advance: calc(var(--module) * 0.4);
+  }
+
+  /* The one load moment: red fills the Call blade from the left. */
+  .row-call::before {
+    animation: blade-fill 700ms var(--ease-out) both;
+  }
+}
+
+@keyframes blade-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Narrow: the arrows shrink. */
+@media (width < 40rem) {
+  :root {
+    --arrow: calc(var(--module) * 0.6);
+  }
+}
+
+@media (forced-colors: active) {
+  .tile,
+  .row-call .tile {
+    border-color: CanvasText;
+  }
+
+  .row-call {
+    border: 2px solid CanvasText;
+  }
+
+  .row-call::before {
+    display: none;
+  }
+
+  /* An SVG keeps the color it is given, so the arrows take the link color here. */
+  .arrow,
+  .row-call .arrow {
+    color: LinkText;
+  }
+}
+
+@media print {
+  :root {
+    background: var(--white);
+    color: var(--black);
+  }
+
+  body {
+    min-block-size: 0;
+  }
+
+  .description {
+    color: var(--black);
+  }
+
+  .row {
+    border-block-start-color: var(--black);
+  }
+
+  .row-call {
+    border: 2px solid var(--red);
+  }
+
+  .row-call::before {
+    display: none;
+  }
+
+  .tile,
+  .row-call .tile {
+    --tile-fill: transparent;
+    --tile-edge: var(--black);
+    --tile-ink: var(--black);
+  }
+
+  .row-call .arrow {
+    color: var(--red);
+  }
+}

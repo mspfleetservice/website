@@ -1,0 +1,7 @@
+{
+  "root": true,
+  "extends": ["html-validate:recommended"],
+  "rules": {
+    "tel-non-breaking": ["error", { "ignoreClasses": ["row-call"] }]
+  }
+}

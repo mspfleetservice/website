@@ -1,0 +1,9 @@
+# Dependencies are pinned to exact versions.
+saveExact: true
+
+# pnpm runs a dependency's install script only when it is approved here, and
+# an install stops on any unreviewed one (allowBuilds and strictDepBuilds,
+# https://pnpm.io/settings/build). esbuild is the one package approved. No
+# package in the current dependency tree has an install script.
+allowBuilds:
+  esbuild: true

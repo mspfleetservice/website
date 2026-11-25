@@ -1,0 +1,27 @@
+{
+  "name": "mspfleetservice",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The one-page website of a vehicle repair business, built as a static page with Astro.",
+  "type": "module",
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
+    "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "test": "ASTRO_TELEMETRY_DISABLED=1 vitest run",
+    "astro": "ASTRO_TELEMETRY_DISABLED=1 astro"
+  },
+  "dependencies": {
+    "@fontsource/hind": "5.3.0",
+    "astro": "7.4.13"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "ultrahtml": "1.7.0",
+    "vitest": "5.1.1"
+  }
+}

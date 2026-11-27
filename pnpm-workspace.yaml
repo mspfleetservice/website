@@ -1,9 +1,24 @@
+# The workspace: the site at the root, and the API in api/.
+packages:
+  - api
+
 # Dependencies are pinned to exact versions.
 saveExact: true
 
+# pnpm installs a version, direct or transitive, only once it has been
+# published for 7 days (10080 minutes), and every install checks each lockfile
+# entry against it (https://pnpm.io/settings/dependency-resolution). npm lets
+# a version be unpublished for 72 hours (https://docs.npmjs.com/policies/unpublish).
+# Set explicitly, the age is strict: an install fails rather than take a
+# younger version.
+minimumReleaseAge: 10080
+
 # pnpm runs a dependency's install script only when it is approved here, and
 # an install stops on any unreviewed one (allowBuilds and strictDepBuilds,
-# https://pnpm.io/settings/build). esbuild is the one package approved. No
-# package in the current dependency tree has an install script.
+# https://pnpm.io/settings/build). esbuild is the one package approved:
+# api/build.mjs bundles the functions with it, and its install script checks
+# that the binary of its platform package matches its version, fetching that
+# package from the npm registry if the install left it out. No other package
+# in the dependency tree has an install script.
 allowBuilds:
   esbuild: true

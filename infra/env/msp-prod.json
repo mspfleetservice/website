@@ -1,0 +1,14 @@
+{
+  "environment": "msp-prod",
+  "accountId": "409880114366",
+  "siteDomain": "mspfleetservice.com",
+  "apiDomain": "api.mspfleetservice.com",
+  "redirectDomains": ["www.mspfleetservice.com"],
+  "customerLoginPrefix": "mspfleetservice-customers",
+  "adminLoginPrefix": "mspfleetservice-staff",
+  "alertEmail": "aws-prod@mspfleetservice.com",
+  "mailDomain": "mspfleetservice.com",
+  "sesTestRecipients": [],
+  "searchIndexing": true,
+  "edgeFirewall": false
+}

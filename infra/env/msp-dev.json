@@ -1,0 +1,14 @@
+{
+  "environment": "msp-dev",
+  "accountId": "896370295939",
+  "siteDomain": "dev.mspfleetservice.com",
+  "apiDomain": "api.dev.mspfleetservice.com",
+  "redirectDomains": [],
+  "customerLoginPrefix": "mspfleetservice-dev-customers",
+  "adminLoginPrefix": "mspfleetservice-dev-staff",
+  "alertEmail": "aws-dev@mspfleetservice.com",
+  "mailDomain": "dev.mspfleetservice.com",
+  "sesTestRecipients": ["developer@mspfleetservice.com", "aws-dev@mspfleetservice.com", "admin@mspfleetservice.com"],
+  "searchIndexing": false,
+  "edgeFirewall": false
+}

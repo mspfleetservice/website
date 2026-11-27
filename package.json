@@ -2,16 +2,20 @@
   "name": "mspfleetservice",
   "version": "1.0.0",
   "private": true,
-  "description": "The one-page website of a vehicle repair business, built as a static page with Astro.",
+  "description": "The website of a vehicle repair business, built as static pages with Astro, with a customer login served by an API on AWS Lambda.",
   "type": "module",
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
-    "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "check": "ASTRO_TELEMETRY_DISABLED=1 astro check && tsc -p api --noEmit",
     "test": "ASTRO_TELEMETRY_DISABLED=1 vitest run",
-    "validate": "html-validate dist/index.html dist/404.html",
+    "test:coverage": "ASTRO_TELEMETRY_DISABLED=1 vitest run --coverage",
+    "validate": "html-validate \"dist/**/*.html\"",
+    "render": "node infra/render.ts",
+    "test:contract": "pnpm --filter api test:contract",
+    "test:e2e": "playwright test",
     "astro": "ASTRO_TELEMETRY_DISABLED=1 astro"
   },
   "dependencies": {
@@ -20,10 +24,14 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@playwright/test": "1.64.1",
     "@types/node": "24.19.2",
+    "@vitest/coverage-v8": "5.1.1",
+    "happy-dom": "21.0.4",
     "html-validate": "11.21.1",
     "typescript": "6.0.3",
     "ultrahtml": "1.7.0",
-    "vitest": "5.1.1"
+    "vitest": "5.1.1",
+    "yaml": "2.9.1"
   }
 }

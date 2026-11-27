@@ -1,14 +1,64 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
-// Unit tests cover the links, the hours, the text helpers, the photo checks,
-// the structured data and the single source of the business facts. The
-// global setup builds two sites into a temporary folder first, the shipped
-// site and the options build with both switches on, so test/page.test.ts,
-// test/options.test.ts and test/not-found.test.ts check the built HTML
-// without touching dist/.
+/**
+ * The tests that read a built site through inject(). Only the built project
+ * runs the global setup, which builds the shipped site and the options build
+ * into a temporary folder first, so a run of the unit project alone never
+ * starts a site build.
+ */
+const builtTests = [
+  'test/page.test.ts',
+  'test/options.test.ts',
+  'test/not-found.test.ts',
+  'test/csp.test.ts',
+  'test/private-pages.test.ts',
+];
+
+/**
+ * The files coverage counts. COVERAGE_INCLUDE, a comma-separated list, narrows
+ * it to one unit's own logic files for that unit's scoped check; without it,
+ * coverage counts every logic file of the site and the infrastructure code.
+ */
+const coverageInclude = process.env.COVERAGE_INCLUDE
+  ? process.env.COVERAGE_INCLUDE.split(',')
+      .map((path) => path.trim())
+      .filter((path) => path !== '')
+  : ['src/lib/**', 'src/scripts/**', 'src/data/**', 'infra/**/*.ts'];
+
+// Inline projects inherit the options of this root config, so the root's own
+// test block sets neither include nor globalSetup
+// (https://vitest.dev/guide/projects#configuration). Coverage is set here
+// once, because it covers the whole run, not one project.
 export default defineConfig({
   test: {
-    include: ['test/**/*.test.ts'],
-    globalSetup: ['test/global-setup.ts'],
+    projects: [
+      {
+        test: {
+          name: 'built',
+          include: builtTests,
+          globalSetup: ['test/global-setup.ts'],
+        },
+      },
+      {
+        test: {
+          name: 'unit',
+          include: ['test/**/*.test.ts', 'infra/test/**/*.test.ts'],
+          exclude: [...configDefaults.exclude, ...builtTests],
+        },
+      },
+    ],
+    coverage: {
+      provider: 'v8',
+      include: coverageInclude,
+      exclude: [
+        'src/scripts/entry/**',
+        'src/scripts/no-js.mjs',
+        '**/*.d.ts',
+        'infra/render.ts',
+        'infra/scripts/handler-permissions.ts',
+        'infra/test/**',
+      ],
+      thresholds: { 100: true },
+    },
   },
 });

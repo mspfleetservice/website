@@ -1,341 +1,512 @@
 /**
- * Checks the built page (test/global-setup.ts builds it): its five items and
- * nothing else, nothing about opening hours, its links, its landmarks, its
- * stylesheet and its head, whose canonical link and structured data url come
- * from the site set in astro.config.mjs.
+ * Checks the shipped home page (test/global-setup.ts builds it): its text and
+ * nothing else, its landmarks, headings, links and lists, the hours, the whole
+ * words and the addresses, the logos, the two switches in their off state, its
+ * scripts, its head and its one inlined stylesheet. Section 9.3 of the site
+ * specification lists what is checked.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { TEXT_NODE } from 'ultrahtml';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
-import { COMMENT_NODE, ELEMENT_NODE, TEXT_NODE, parse, type ElementNode } from 'ultrahtml';
-import { querySelector, querySelectorAll } from 'ultrahtml/selector';
 import config from '../astro.config.mjs';
 import { business } from '../src/data/business';
+import {
+  NBSP,
+  attribute,
+  classes,
+  descendants,
+  elements,
+  loadPage,
+  stylesheet,
+  text,
+  textContent,
+  type ElementNode,
+  type Page,
+} from './html';
 
-type AnyNode = ReturnType<typeof parse>;
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
-
-function decode(text: string): string {
-  return text.replace(/&(#?\w+);/g, (match, name: string) => ENTITIES[name] ?? match);
-}
-
-function isHidden(node: ElementNode): boolean {
-  return (node.attributes['class'] ?? '').split(/\s+/).includes('visually-hidden');
-}
-
-/**
- * The text of a node; visibleOnly leaves out visually hidden text. Scripts
- * and styles carry no text. Element boundaries count as spaces, since every
- * element on the page that holds text is a block or a whole word, except
- * wbr, which only marks where the email may break.
- */
-function textOf(node: AnyNode, visibleOnly: boolean): string {
-  if (node.type === TEXT_NODE) return decode(node.value);
-  if (node.type === COMMENT_NODE) return '';
-  if (node.type === ELEMENT_NODE) {
-    if (['script', 'style', 'template', 'head'].includes(node.name)) return '';
-    if (visibleOnly && isHidden(node)) return '';
-    if (node.name === 'wbr') return '';
-  }
-  const inner = (node.children ?? []).map((child: AnyNode) => textOf(child, visibleOnly)).join('');
-  return node.type === ELEMENT_NODE ? ` ${inner} ` : inner;
-}
-
-const attribute = (node: ElementNode, name: string): string | undefined => {
-  const value = node.attributes[name];
-  return value === undefined ? undefined : decode(value);
-};
-
-function squash(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
-}
-
-let html = '';
-let document: AnyNode;
+let page: Page;
+const one = (selector: string, root?: ElementNode): ElementNode => page.one(selector, root);
+const all = (selector: string, root?: ElementNode): ElementNode[] => page.all(selector, root);
 
 beforeAll(() => {
-  html = readFileSync(join(inject('distDir'), 'index.html'), 'utf8');
-  document = parse(html);
+  page = loadPage(inject('distDir'), 'index.html');
 });
 
-const one = (selector: string): ElementNode => {
-  const node = querySelector(document, selector) as ElementNode | undefined;
-  if (!node) throw new Error(`No element matches ${selector}`);
-  return node;
-};
-const all = (selector: string): ElementNode[] => querySelectorAll(document, selector) as ElementNode[];
+const jsonLdSource = (): string => textContent(one('script[type="application/ld+json"]'));
+
+const PHONE = '(651) 384-0011';
+const TEL = 'tel:+16513840011';
+const EMAIL = 'service@mspfleetservice.com';
+const MAILTO = 'mailto:service@mspfleetservice.com';
+const MAPS = 'https://www.google.com/maps/dir/?api=1&destination=7837+12th+Ave+S%2C+Bloomington%2C+MN+55425';
+const HOURS = 'Open 6:00 AM to 9:00 PM, seven days a week.';
+const AFTER_HOURS = 'After-hours drop-off is available.';
+const MENU: [string, string][] = [
+  ['Vehicles', '#vehicles'],
+  ['Services', '#services'],
+  ['How it works', '#how-it-works'],
+  ['Location', '#location'],
+];
+
+/** Section 3.13: the text of body in document order, with ordinary spaces. */
+const PAGE_TEXT = [
+  'Skip to main content',
+  'MSP Fleet Service',
+  'Menu',
+  ...MENU.map(([name]) => name),
+  `Call ${PHONE}`,
+  'Fleet maintenance and repair',
+  'For limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint Paul area, from our shop in Bloomington.',
+  HOURS,
+  `Call ${PHONE}`,
+  'Get directions',
+  'Vehicles we service',
+  'Limousines',
+  'Shuttle vans',
+  'Light-duty delivery vehicles',
+  'Makes we service',
+  'Services',
+  'Maintenance',
+  'Regular upkeep for the vehicles in your fleet.',
+  'Repairs',
+  'Fixing what is worn or broken.',
+  'Diagnostics',
+  'Finding the cause when something is wrong.',
+  'How it works',
+  '1',
+  'We send you an estimate by phone, text or email.',
+  '2',
+  'You approve the estimate.',
+  '3',
+  'We do the work.',
+  '4',
+  'We send the invoice digitally.',
+  'Location and hours',
+  'Address',
+  '7837 12th Ave S',
+  'Bloomington, MN 55425',
+  'Get directions',
+  'Hours',
+  HOURS,
+  AFTER_HOURS,
+  'Phone',
+  PHONE,
+  'Email',
+  EMAIL,
+  'MSP Fleet Service',
+  'Maintenance and repair for limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint Paul area.',
+  'Address',
+  '7837 12th Ave S',
+  'Bloomington, MN 55425',
+  'Get directions',
+  'Contact',
+  PHONE,
+  EMAIL,
+  'Hours',
+  HOURS,
+  AFTER_HOURS,
+  'Menu',
+  ...MENU.map(([name]) => name),
+  'Manufacturer names and logos are trademarks of their owners. MSP Fleet Service is an independent repair shop and is not affiliated with these manufacturers.',
+];
+
+/** Section 3.12: the 19 links in document order, by name and href. */
+const LINKS: [string, string][] = [
+  ['Skip to main content', '#main'],
+  ['MSP Fleet Service', '/'],
+  ...MENU,
+  [`Call ${PHONE}`, TEL],
+  [`Call ${PHONE}`, TEL],
+  ['Get directions', MAPS],
+  ['Get directions', MAPS],
+  [PHONE, TEL],
+  [EMAIL, MAILTO],
+  ['Get directions', MAPS],
+  [PHONE, TEL],
+  [EMAIL, MAILTO],
+  ...MENU,
+];
 
 describe('content (AC1)', () => {
-  it('shows exactly the five items, in order', () => {
-    expect(squash(textOf(one('body'), true))).toBe(
-      [
-        'MSP Fleet Service',
-        'Repair for shuttle vans and other vehicles.',
-        'Call (651) 384-0011',
-        '7837 12th Ave S, Bloomington, MN 55425',
-        'service@mspfleetservice.com',
-      ].join(' '),
-    );
+  it('holds exactly the text of section 3.13, in document order', () => {
+    expect(text(one('body'))).toBe(PAGE_TEXT.join(' '));
   });
 
-  it('has one h1, the name, shown once', () => {
-    const headings = all('h1');
-    expect(headings).toHaveLength(1);
-    expect(squash(textOf(headings[0]!, true))).toBe('MSP Fleet Service');
-    expect(squash(textOf(one('body'), true)).split('MSP Fleet Service')).toHaveLength(2);
-    expect(all('h2, h3, h4, h5, h6')).toHaveLength(0);
+  it('never writes the legal name', () => {
+    expect(page.html).not.toContain(business.legalName);
+    expect(page.html).not.toMatch(/\bLLC\b/);
+  });
+});
+
+describe('landmarks (section 3.12)', () => {
+  it('is in US English, with the no-js class the inline script swaps', () => {
+    const root = one('html');
+    expect(root.attributes['lang']).toBe('en-US');
+    expect(classes(root)).toEqual(['no-js']);
   });
 
-  it('has no navigation, footer, images or other additions', () => {
-    for (const selector of ['nav', 'footer', 'aside', 'img', 'picture', 'video', 'iframe', 'form', 'canvas', 'object', 'embed']) {
-      expect(all(selector), selector).toHaveLength(0);
+  it('holds the skip link, the header, main, the footer and the one module script in body', () => {
+    const children = elements(one('body'));
+    expect(children.map((node) => node.name)).toEqual(['a', 'header', 'main', 'footer', 'script']);
+    expect(classes(children[0]!)).toEqual(['skip-link']);
+    expect(children[2]!.attributes['id']).toBe('main');
+    expect(children[4]!.attributes['type']).toBe('module');
+  });
+
+  it('has one banner holding nav "Main", one main and one contentinfo holding nav "Footer"', () => {
+    for (const name of ['header', 'main', 'footer']) expect(all(name), name).toHaveLength(1);
+    expect(all('nav').map((nav) => attribute(nav, 'aria-label'))).toEqual(['Main', 'Footer']);
+    expect(all('header nav')).toHaveLength(1);
+    expect(attribute(one('header nav'), 'aria-label')).toBe('Main');
+    expect(all('footer nav')).toHaveLength(1);
+    expect(attribute(one('footer nav'), 'aria-label')).toBe('Footer');
+    expect(all('aside')).toHaveLength(0);
+  });
+
+  it('has five regions, each named by the heading it holds', () => {
+    const regions = all('main section');
+    expect(regions).toHaveLength(5);
+    const names = regions.map((section) => {
+      const id = attribute(section, 'aria-labelledby') ?? '';
+      const heading = all(`[id="${id}"]`);
+      expect(heading, id).toHaveLength(1);
+      expect(all(`[id="${id}"]`, section), `${id} sits inside its section`).toHaveLength(1);
+      expect(heading[0]!.name).toMatch(/^h[12]$/);
+      return text(heading[0]!);
+    });
+    expect(names).toEqual(['Fleet maintenance and repair', 'Vehicles we service', 'Services', 'How it works', 'Location and hours']);
+    expect(regions.slice(1).map((section) => section.attributes['id'])).toEqual(MENU.map(([, href]) => href.slice(1)));
+  });
+
+  it('carries no other accessible label', () => {
+    expect(all('[aria-label]')).toHaveLength(2);
+    expect(all('[aria-labelledby]')).toHaveLength(5);
+    expect(all('[title], [aria-describedby], [aria-live]')).toHaveLength(0);
+  });
+});
+
+describe('headings (section 3.12)', () => {
+  it('has the headings in order, and nothing deeper than h3', () => {
+    const headings = descendants(one('body'))
+      .map(({ node }) => node)
+      .filter((node) => /^h[1-6]$/.test(node.name))
+      .map((node) => `${node.name} ${text(node)}`);
+    expect(headings).toEqual([
+      'h1 Fleet maintenance and repair',
+      'h2 Vehicles we service',
+      'h3 Limousines',
+      'h3 Shuttle vans',
+      'h3 Light-duty delivery vehicles',
+      'h3 Makes we service',
+      'h2 Services',
+      'h3 Maintenance',
+      'h3 Repairs',
+      'h3 Diagnostics',
+      'h2 How it works',
+      'h2 Location and hours',
+      'h3 Address',
+      'h3 Hours',
+      'h3 Phone',
+      'h3 Email',
+      'h2 Address',
+      'h2 Contact',
+      'h2 Hours',
+      'h2 Menu',
+    ]);
+    expect(all('footer h2')).toHaveLength(4);
+  });
+});
+
+describe('links and the menu button (section 3.12)', () => {
+  it('has the 19 links in order, with their names and hrefs', () => {
+    const links = all('a');
+    expect(links.map((link) => [text(link), attribute(link, 'href')])).toEqual(LINKS);
+  });
+
+  it('names each link by its content, which holds its visible text', () => {
+    for (const link of all('a')) {
+      for (const name of ['aria-label', 'aria-labelledby', 'title']) expect(link.attributes[name], name).toBeUndefined();
+      // Below 37.5rem the header Call shows only "Call"; its name still holds it.
+      const visible = text(link, (node) => classes(node).includes('header-call-number'));
+      expect(text(link)).toContain(visible);
+      expect(visible.length).toBeGreaterThan(0);
     }
+  });
+
+  it('points every in-page link at exactly one id', () => {
+    const local = all('a').filter((link) => attribute(link, 'href')!.startsWith('#'));
+    expect(local).toHaveLength(9);
+    for (const link of local) expect(all(`[id="${attribute(link, 'href')!.slice(1)}"]`)).toHaveLength(1);
+  });
+
+  it('opens nothing in a new window and sets no tabindex', () => {
+    expect(all('[target]')).toHaveLength(0);
+    expect(all('[tabindex]')).toHaveLength(0);
+  });
+
+  it('has one button, the menu button, first in nav "Main", before the panel it controls', () => {
+    const buttons = all('button');
+    expect(buttons).toHaveLength(1);
+    const button = buttons[0]!;
+    expect(button.attributes).toMatchObject({ type: 'button', 'aria-expanded': 'false', 'aria-controls': 'site-menu' });
+    expect(text(button)).toBe('Menu');
+    const nav = one('header nav');
+    const [first, second, ...rest] = elements(nav);
+    expect(first).toBe(button);
+    expect(second!.name).toBe('div');
+    expect(second!.attributes['id']).toBe('site-menu');
+    expect(rest).toEqual([]);
+    expect(elements(second!).map((node) => `${node.name}.${classes(node).join('.')}`)).toEqual(['ul.menu-list']);
+  });
+
+  it('hides only icons and drawings, so the menu button keeps its word and each step its number', () => {
+    const hidden = all('[aria-hidden]');
+    expect(hidden.length).toBeGreaterThan(0);
+    expect(hidden.map((node) => node.name)).toEqual(hidden.map(() => 'svg'));
+  });
+});
+
+describe('lists (section 3.12)', () => {
+  const items = (selector: string, read: (item: ElementNode) => string = text): string[] =>
+    elements(one(selector)).map((item) => {
+      expect(item.name).toBe('li');
+      return read(item);
+    });
+
+  it('holds the six lists with their items in data order', () => {
+    expect(items('ul.menu-list')).toEqual(MENU.map(([name]) => name));
+    expect(items('ul.bays')).toEqual(['Limousines', 'Shuttle vans', 'Light-duty delivery vehicles']);
+    expect(items('ul.makes-list', (item) => attribute(one('img', item), 'alt') ?? '')).toEqual(business.makes.map(({ name }) => name));
+    expect(items('ul.services')).toEqual([
+      'Maintenance Regular upkeep for the vehicles in your fleet.',
+      'Repairs Fixing what is worn or broken.',
+      'Diagnostics Finding the cause when something is wrong.',
+    ]);
+    expect(items('ol.steps')).toEqual([
+      '1 We send you an estimate by phone, text or email.',
+      '2 You approve the estimate.',
+      '3 We do the work.',
+      '4 We send the invoice digitally.',
+    ]);
+    expect(items('ul.footer-menu')).toEqual(MENU.map(([name]) => name));
+    expect(all('ul, ol')).toHaveLength(6);
+  });
+
+  it('sets role="list" on exactly the four lists outside nav', () => {
+    const withRole = all('[role]');
+    expect(withRole.every((node) => node.attributes['role'] === 'list')).toBe(true);
+    expect(withRole.map((node) => `${node.name}.${classes(node)[0]}`)).toEqual(['ul.bays', 'ul.makes-list', 'ul.services', 'ol.steps']);
+    for (const list of all('nav ul')) expect(list.attributes['role']).toBeUndefined();
+  });
+});
+
+describe('hours (section 9.3)', () => {
+  const pairs = (root: ElementNode): [string | undefined, string][] => all('time', root).map((time) => [time.attributes['datetime'], textContent(time)]);
+  const expected: [string, string][] = [
+    ['06:00', `6:00${NBSP}AM`],
+    ['21:00', `9:00${NBSP}PM`],
+  ];
+
+  it('marks up the opening and closing times in the opening, the Hours fact and the footer', () => {
+    expect(all('time')).toHaveLength(6);
+    expect(pairs(one('.hero-hours'))).toEqual(expected);
+    const fact = all('.fact').find((node) => text(one('h3', node)) === 'Hours')!;
+    expect(pairs(fact)).toEqual(expected);
+    const footer = all('.footer-col').find((node) => text(one('h2', node)) === 'Hours')!;
+    expect(pairs(footer)).toEqual(expected);
+  });
+
+  it('keeps the hours out of the steps and the addresses', () => {
+    expect(all('time', one('ol.steps'))).toHaveLength(0);
+    for (const address of all('address')) expect(all('time', address)).toHaveLength(0);
+  });
+});
+
+describe('whole words (section 9.3)', () => {
+  it('keeps each hyphenated or dashed word in one span.whole', () => {
+    // In document order: the lede, the delivery bay, the Hours fact's note, the footer line and the
+    // footer's note. Each is one of the words section 9.3 allows.
+    const wholes = all('span.whole').map((span) => textContent(span));
+    expect(wholes).toEqual([
+      'light-duty',
+      'Minneapolis–Saint',
+      'Light-duty',
+      'After-hours',
+      'drop-off',
+      'light-duty',
+      'Minneapolis–Saint',
+      'After-hours',
+      'drop-off',
+    ]);
+  });
+
+  it('joins Saint and Paul with a no-break space wherever the area appears', () => {
+    const joins = [...page.html.matchAll(/Saint(?:<\/span>)?(\s|&nbsp;)Paul/g)].map((match) => match[1]);
+    // The opening, the footer line, the description and the structured data.
+    expect(joins).toHaveLength(4);
+    for (const join of joins) expect(join).toBe(NBSP);
+  });
+});
+
+describe('addresses (section 9.3)', () => {
+  it('has two address elements, each the street line and the city line, with no heading', () => {
+    const addresses = all('address');
+    expect(addresses).toHaveLength(2);
+    for (const address of addresses) {
+      expect(elements(address).map((node) => node.name)).toEqual(['br']);
+      expect(text(address)).toBe('7837 12th Ave S Bloomington, MN 55425');
+      const [street, city] = (address.children as { type: number; value: string }[]).filter((child) => child.type === TEXT_NODE).map((child) => child.value);
+      expect(street).toBe('7837 12th Ave S');
+      expect(city).toMatch(/^Bloomington, MN(&nbsp;| )55425$/);
+      expect(all('h1, h2, h3, h4, h5, h6', address)).toHaveLength(0);
+    }
+  });
+});
+
+describe('footer (section 3.9)', () => {
+  it('ends with the trademark notice, one p inside div.footer-legal', () => {
+    const legal = all('footer .footer-legal');
+    expect(legal).toHaveLength(1);
+    expect(legal[0]!.name).toBe('div');
+    expect(elements(one('footer > .wrap')).at(-1)).toBe(legal[0]);
+    expect(elements(legal[0]!).map((node) => node.name)).toEqual(['p']);
+    expect(text(legal[0]!)).toBe(business.trademarkNotice);
+  });
+});
+
+describe('logos (section 6)', () => {
+  const sizes: Record<string, [number, number]> = {
+    ford: [1000, 360],
+    chevrolet: [4115, 2156],
+    cadillac: [2663, 1090],
+    'mercedes-benz': [64, 64],
+    dodge: [250, 37],
+    ram: [500, 47],
+    gmc: [150, 34],
+    volvo: [250, 250],
+  };
+
+  it('shows the eight logos in data order, lazy, with their names and sizes', () => {
+    const logos = all('img.make-logo');
+    expect(logos).toHaveLength(8);
+    logos.forEach((img, index) => {
+      const make = business.makes[index]!;
+      expect(classes(img)).toEqual(['make-logo', `make-${make.id}`]);
+      expect(attribute(img, 'alt')).toBe(make.name);
+      expect(attribute(img, 'src')).toMatch(new RegExp(`^/_astro/${make.id}\\.[\\w-]+\\.svg$`));
+      expect([Number(img.attributes['width']), Number(img.attributes['height'])]).toEqual(sizes[make.id]);
+      expect(img.attributes['loading']).toBe('lazy');
+      expect(img.attributes['decoding']).toBe('async');
+    });
+  });
+
+  it('has no other image, no picture, and hides every drawing from assistive technology', () => {
+    expect(all('img')).toHaveLength(8);
+    expect(all('picture')).toHaveLength(0);
+    const drawings = all('svg');
+    expect(drawings.length).toBeGreaterThan(0);
+    for (const svg of drawings) expect(svg.attributes['aria-hidden']).toBe('true');
+  });
+});
+
+describe('the two switches, off (section 2.2)', () => {
+  it('shows no customer login and no photo', () => {
+    expect(text(one('body'))).not.toContain('Customer login');
+    expect(all('.login-link')).toHaveLength(0);
+    expect(all('.has-photo')).toHaveLength(0);
+    expect(all('picture')).toHaveLength(0);
+  });
+});
+
+describe('nothing promised or invented (section 9.3)', () => {
+  it('has no form control, media, embed, frame, canvas, dialog or download', () => {
+    const banned = ['form', 'input', 'select', 'textarea', 'video', 'audio', 'iframe', 'canvas', 'object', 'embed', 'dialog'];
+    for (const selector of banned) expect(all(selector), selector).toHaveLength(0);
     expect(all('a[download]')).toHaveLength(0);
-    expect(html).not.toContain('LLC');
   });
 
   it('carries no phone number but the business one', () => {
-    const shown = html.match(/\(?\b\d{3}\)?[\s.-]?\d{3}[.-]\d{4}\b/g) ?? [];
-    const e164 = html.match(/\+1\d{10}\b/g) ?? [];
+    const shown = page.html.match(/\(?\b\d{3}\)?[\s.-]?\d{3}[.-]\d{4}\b/g) ?? [];
+    const e164 = page.html.match(/\+1\d{10}\b/g) ?? [];
     expect(shown.length).toBeGreaterThan(0);
-    expect(new Set(shown)).toEqual(new Set([business.phone.display]));
-    expect(new Set(e164)).toEqual(new Set([business.phone.e164]));
+    expect(new Set(shown)).toEqual(new Set([PHONE]));
+    expect(new Set(e164)).toEqual(new Set(['+16513840011']));
+  });
+
+  it("makes no claim beyond the owner's facts", () => {
+    const claims: RegExp[] = [
+      /pick-?\s?up/i,
+      /deliver/i,
+      /turnaround|same[- ]day|next[- ]day/i,
+      /warrant|guarantee/i,
+      /certif|\bASE\b|licensed|insured/i,
+      /\byears?\b|since \d{4}|established/i,
+      /\$|price|cost|free\b|discount/i,
+      /\bpay|card|cash|terms\b/i,
+      /log ?in|sign ?in|account|portal|password/i,
+      /quote|request|\bbook|schedule|appointment/i,
+      /authorized|dealer|official|genuine|\bOEM\b/i,
+      /24\s*\/\s*7|24 hours|around the clock/i,
+      /\bfast|quick|prompt|rapid|asap|while you wait/i,
+      /\bbest\b|quality|expert|trusted|reliable|professional|experienc|top[- ]rated|premier|leading/i,
+      /mobile|on[- ]site|we come to you|roadside|\btow|emergency/i,
+      /all makes|any (make|vehicle)|every vehicle/i,
+    ];
+    const texts = {
+      page: text(one('body')),
+      title: text(one('title')),
+      description: attribute(one('meta[name="description"]'), 'content') ?? '',
+      jsonLd: jsonLdSource(),
+    };
+    for (const [where, value] of Object.entries(texts)) {
+      expect(value.length, where).toBeGreaterThan(0);
+      const checked = value.replace(/light-duty delivery vehicles/gi, '');
+      for (const pattern of claims) expect(checked, `${where} matches ${pattern}`).not.toMatch(pattern);
+    }
   });
 });
 
-describe('links (AC3, AC7)', () => {
-  it('has the three contact links in order, inside one address element', () => {
-    const links = all('a');
-    expect(links.map((link) => attribute(link, 'href'))).toEqual([
-      'tel:+16513840011',
-      'https://www.google.com/maps/dir/?api=1&destination=7837+12th+Ave+S%2C+Bloomington%2C+MN+55425',
-      'mailto:service@mspfleetservice.com',
-    ]);
-    expect(all('address')).toHaveLength(1);
-    expect(all('address a')).toHaveLength(3);
+describe('scripts (section 3.3)', () => {
+  it('runs the class swap, the structured data and one module script, none from a file', () => {
+    const scripts = all('script');
+    expect(scripts).toHaveLength(3);
+    for (const script of scripts) expect(script.attributes['src']).toBeUndefined();
+    const classic = scripts.filter((script) => script.attributes['type'] === undefined);
+    expect(classic).toHaveLength(1);
+    expect(textContent(classic[0]!).trim()).toBe("document.documentElement.classList.replace('no-js', 'js');");
+    expect(all('script[type="application/ld+json"]')).toHaveLength(1);
   });
 
-  it('names each link with its visible text contained', () => {
-    const names = all('a').map((link) => squash(textOf(link, false)));
-    expect(names).toEqual([
-      'Call (651) 384-0011',
-      'Directions to 7837 12th Ave S, Bloomington, MN 55425',
-      'Email service@mspfleetservice.com',
-    ]);
-    all('a').forEach((link, index) => {
-      expect(names[index]).toContain(squash(textOf(link, true)));
-    });
-  });
-
-  it('hides every SVG from assistive technology', () => {
-    const svgs = all('svg');
-    expect(svgs.length).toBeGreaterThan(0);
-    for (const svg of svgs) expect(svg.attributes['aria-hidden']).toBe('true');
-  });
-});
-
-describe('structure', () => {
-  it('is in English with header and main landmarks', () => {
-    expect(one('html').attributes['lang']).toBe('en');
-    expect(all('header')).toHaveLength(1);
-    expect(all('main')).toHaveLength(1);
-    expect(all('header h1')).toHaveLength(1);
-  });
-
-  it('holds the three link rows only in main, in one address element, Call first', () => {
-    const elements = (node: ElementNode): ElementNode[] =>
-      (node.children as AnyNode[]).filter((child) => child.type === ELEMENT_NODE) as ElementNode[];
-    const [address, ...others] = elements(one('main'));
-    expect(address?.name).toBe('address');
-    expect(others).toHaveLength(0);
-    const rows = elements(address!);
-    expect(rows.map((row) => [row.name, row.attributes['class']])).toEqual([
-      ['a', 'row row-call'],
-      ['a', 'row'],
-      ['a', 'row'],
-    ]);
-    expect(all('main .row')).toHaveLength(3);
-  });
-
-  it('runs one module script, the pressed state, with no live region', () => {
+  it('closes the panel on click, never on the press that starts it, and toggles aria-expanded', () => {
     const modules = all('script[type="module"]');
     expect(modules).toHaveLength(1);
-    const code = (modules[0]!.children as AnyNode[]).map((child) => child.value as string).join('');
-    expect(code).toContain('touchstart');
-    expect(html).not.toContain('aria-live');
+    const source = textContent(modules[0]!);
+    for (const word of ['aria-expanded', 'Escape', 'click']) expect(source).toContain(word);
+    expect(source).not.toContain('pointerdown');
   });
 });
 
-describe('no opening hours (AC4)', () => {
-  const hoursWording: RegExp[] = [
-    /\bhours?\b/i,
-    /\bopen(ing)?\b/i,
-    /\b24\b/,
-    /24\s*\/\s*7/,
-    /\b7 days\b/i,
-    /day and night/i,
-    /\bclock\b/i,
-    /\b\d{1,2}:\d{2}\b/,
-    /\b(AM|PM)\b/,
-  ];
-
-  const jsonLd = (): string =>
-    (one('script[type="application/ld+json"]').children as AnyNode[]).map((child) => child.value as string).join('');
-
-  it('says nothing about hours, being open or the time in the visible page, the title or the description', () => {
-    const texts = {
-      page: squash(textOf(one('body'), false)),
-      title: squash(textOf(one('title'), false)),
-      description: one('meta[name="description"]').attributes['content'] ?? '',
-    };
-    for (const [where, text] of Object.entries(texts)) {
-      for (const pattern of hoursWording) expect(text, `${where} matches ${pattern}`).not.toMatch(pattern);
-    }
-  });
-
-  it('has no opening hours in the JSON-LD', () => {
-    const data = JSON.parse(jsonLd()) as Record<string, unknown>;
-    expect(data).not.toHaveProperty('openingHoursSpecification');
-    expect(data).not.toHaveProperty('openingHours');
-    expect(jsonLd()).not.toMatch(/opening|hours|dayOfWeek|opens|closes/i);
-  });
-
-  it('has no time element and no clock or sizer markup', () => {
-    expect(all('time')).toHaveLength(0);
-    expect(all('[datetime]')).toHaveLength(0);
-    expect(html).not.toMatch(/clock|sizer|row-hours|data-time-zone|data-locality|data-always-open/i);
-    expect(html).not.toMatch(/DateTimeFormat|timeZone|toLocaleTimeString|visibilitychange/);
-  });
-});
-
-describe('stylesheet', () => {
-  let css = '';
-  beforeAll(() => {
-    css = all('style')
-      .flatMap((style) => (style.children as AnyNode[]).map((child) => child.value as string))
-      .join('');
-  });
-
-  /** The body of the first @media block with this condition. */
-  const mediaBlock = (condition: string): string => {
-    const start = css.indexOf(`@media ${condition}{`);
-    if (start < 0) throw new Error(`No @media ${condition} block`);
-    let depth = 0;
-    for (let i = css.indexOf('{', start); i < css.length; i++) {
-      if (css[i] === '{') depth++;
-      if (css[i] === '}' && --depth === 0) return css.slice(css.indexOf('{', start) + 1, i);
-    }
-    throw new Error(`Unclosed @media ${condition} block`);
-  };
-
-  it('only shrinks the arrows below 40rem', () => {
-    expect(mediaBlock('(width<40rem)')).toBe(':root{--arrow:calc(var(--module) * .6)}');
-  });
-
-  it('has no clock, sizer or hours-row rules (AC4)', () => {
-    expect(css).not.toMatch(/clock|sizer|row-hours|caption|attr\(/i);
-  });
-
-  it('uses every custom property it defines (AC4)', () => {
-    const defined = new Set([...css.matchAll(/(?<![\w-])(--[\w-]+):/g)].map((match) => match[1]!));
-    expect(defined.size).toBeGreaterThan(0);
-    const unused = [...defined].filter((name) => !css.includes(`var(${name}`));
-    expect(unused).toEqual([]);
-  });
-
-  it('shares the height under the head among the three rows', () => {
-    expect(css).toMatch(/\.contact\{[^}]*grid-template-rows:repeat\(3,1fr\)/);
-    expect(css).not.toMatch(/subgrid|repeat\(4,/);
-  });
-
-  it('draws no seam above the red blade or under it (AC5)', () => {
-    expect(css).toMatch(/\.row\{[^}]*border-block-start:1px solid var\(--white-seam\)/);
-    // The minifier writes transparent as #0000.
-    expect(css).toMatch(/\.row-call,\.row-call\+\.row\{border-block-start-color:(transparent|#0000)\}/);
-    expect(css).toMatch(/\.row-call:before\{[^}]*inset:-1px 0 0/);
-  });
-
-  it('selects text as the inversion on every blade, never in red (AC5, AC9)', () => {
-    const rules = css.match(/[^{}]*::selection\{[^}]*\}/g) ?? [];
-    expect(rules).toHaveLength(1);
-    const [selector, body = ''] = rules[0]!.split('{');
-    expect(selector).toBe('::selection');
-    const declarations = Object.fromEntries(
-      body
-        .replace(/\}$/, '')
-        .split(';')
-        .map((declaration) => declaration.split(':')),
-    ) as Record<string, string>;
-    expect(Object.keys(declarations).sort()).toEqual(['background', 'color']);
-    expect(declarations['color']).toBe('var(--black)');
-    // The minifier writes rgb(255 255 255 / 0.99) as #fffffffc.
-    const [, alphaHex] = declarations['background']!.match(/^#ffffff([0-9a-f]{2})$/i) ?? [];
-    const alpha = parseInt(alphaHex ?? '', 16) / 255;
-    // White just under opaque: WebKit paints an opaque selection ground
-    // translucent, and a ground that already carries alpha as given. At 98%
-    // or more, every channel is at least 250 over the black face and the red blade.
-    expect(alpha).toBeGreaterThanOrEqual(0.98);
-    expect(alpha).toBeLessThan(1);
-  });
-
-  describe('type sizes (AC7, WCAG 1.4.4)', () => {
-    const ROOT_PX = 16;
-    // Rendered sizes in CSS px at 390px and at 1440px wide.
-    const expected: Record<string, [number, number]> = {
-      name: [41.6, 96],
-      description: [17.6, 27.2],
-      legend: [18.56, 40],
-      call: [27.2, 61.92],
-    };
-
-    const token = (name: string): [number, number, number, number] => {
-      const match = css.match(new RegExp(`--${name}-size:clamp\\(([\\d.]+)rem, ([\\d.]+)rem \\+ ([\\d.]+)vw, ([\\d.]+)rem\\)`));
-      if (!match) throw new Error(`--${name}-size is not clamp(rem, rem + vw, rem)`);
-      return [match[1], match[2], match[3], match[4]].map(Number) as [number, number, number, number];
-    };
-    const rendered = (name: string, viewport: number): number => {
-      const [min, rem, vw, max] = token(name);
-      return Math.min(Math.max(min * ROOT_PX, rem * ROOT_PX + (vw * viewport) / 100), max * ROOT_PX);
-    };
-
-    it('sets every font size through one of the four tokens', () => {
-      const sizes = new Set(css.match(/font-size:[^;}]+/g));
-      expect(sizes).toEqual(new Set(Object.keys(expected).map((name) => `font-size:var(--${name}-size)`)));
-    });
-
-    it.each(Object.keys(expected))('--%s-size grows with zoom and keeps its size at 390px and 1440px', (name) => {
-      const [, rem, vw] = token(name);
-      expect(rem).toBeGreaterThan(0);
-      expect(vw).toBeGreaterThan(0);
-      expect(rendered(name, 390)).toBeCloseTo(expected[name]![0], 2);
-      expect(rendered(name, 1440)).toBeCloseTo(expected[name]![1], 2);
-      // A 1280px window at 200 percent zoom is a 640px viewport at twice the
-      // device pixels: the text must come out physically larger.
-      expect(rendered(name, 640) * 2).toBeGreaterThan(rendered(name, 1280));
-    });
-  });
-});
-
-describe('head (AC11)', () => {
-  const meta = (name: string): string | undefined => one(`meta[name="${name}"]`).attributes['content'];
-  const jsonLd = (): Record<string, unknown> =>
-    JSON.parse(
-      (one('script[type="application/ld+json"]').children as AnyNode[]).map((child) => child.value as string).join(''),
-    ) as Record<string, unknown>;
+describe('head (section 7.1, 7.2)', () => {
+  const meta = (name: string): string | undefined => attribute(one(`meta[name="${name}"]`), 'content');
 
   it('has the charset, viewport, title and description', () => {
     expect(all('meta[charset]')).toHaveLength(1);
     expect(meta('viewport')).toBe('width=device-width, initial-scale=1, viewport-fit=cover');
-    expect(squash(textOf(one('title'), false))).toBe('MSP Fleet Service | Vehicle repair in Bloomington, MN');
-    expect(meta('description')).toBe('MSP Fleet Service repairs shuttle vans and other vehicles in Bloomington, Minnesota.');
+    const title = textContent(one('title'));
+    expect(title).toBe('MSP Fleet Service | Fleet maintenance and repair in Bloomington, MN');
+    expect(title).toHaveLength(67);
+    expect(meta('description')).toBe(
+      `Maintenance and repair for limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint${NBSP}Paul area. Open 6:00${NBSP}AM to 9:00${NBSP}PM, seven days a week.`,
+    );
   });
 
   it('has the theme color and an SVG favicon', () => {
-    expect(meta('theme-color')).toBe('#0A0A0A');
-    const icon = one('link[rel="icon"]');
-    expect(icon.attributes['href']).toBe('/favicon.svg');
-    expect(icon.attributes['type']).toBe('image/svg+xml');
+    expect(meta('theme-color')).toBe('#000000');
+    const icons = all('link[rel="icon"]');
+    expect(icons).toHaveLength(1);
+    expect(icons[0]!.attributes['href']).toBe('/favicon.svg');
+    expect(icons[0]!.attributes['type']).toBe('image/svg+xml');
   });
 
   it('has one canonical link, the page on the site set in astro.config.mjs', () => {
@@ -346,34 +517,58 @@ describe('head (AC11)', () => {
     expect(attribute(links[0]!, 'href')).toBe(new URL('/', config.site).href);
   });
 
-  it('gives the structured data the same url as the canonical link', () => {
-    expect(jsonLd()['url']).toBe('https://mspfleetservice.com/');
-    expect(jsonLd()['url']).toBe(attribute(one('link[rel="canonical"]'), 'href'));
+  it('has no Open Graph tags and no robots meta', () => {
+    expect(all('meta[property]')).toHaveLength(0);
+    expect(all('meta[name="robots"]')).toHaveLength(0);
   });
 
-  it('has no Open Graph image', () => {
-    expect(all('meta[property="og:image"]')).toHaveLength(0);
-    expect(all('meta[property^="og:"]')).toHaveLength(0);
+  it('preloads the one Archivo file the stylesheet names', () => {
+    const preloads = all('link[rel="preload"]');
+    expect(preloads).toHaveLength(1);
+    const link = preloads[0]!;
+    expect(link.attributes).toMatchObject({ as: 'font', type: 'font/woff2' });
+    expect('crossorigin' in link.attributes).toBe(true);
+    const href = attribute(link, 'href')!;
+    expect(href).toMatch(/^\/_astro\/archivo-latin-wdth-normal\.[\w-]+\.woff2$/);
+    const css = stylesheet(page);
+    expect(css.includes(`url(${href})`) || css.includes(`url("${href}")`)).toBe(true);
   });
 
-  it('prints the AutoRepair JSON-LD with the less-than sign escaped', () => {
-    const scripts = all('script[type="application/ld+json"]');
-    expect(scripts).toHaveLength(1);
-    const text = (scripts[0]!.children as AnyNode[]).map((child) => child.value as string).join('');
-    expect(text).not.toContain('<');
-    const data = JSON.parse(text) as Record<string, unknown>;
-    expect(data['@type']).toBe('AutoRepair');
-    expect(data['telephone']).toBe('+16513840011');
-    for (const key of ['geo', 'image', 'openingHoursSpecification', 'openingHours']) expect(data).not.toHaveProperty(key);
+  it('ships no Hind file', () => {
+    expect(readdirSync(join(inject('distDir'), '_astro')).filter((name) => /hind/i.test(name))).toEqual([]);
   });
 
-  it('preloads the two Hind files the stylesheet uses', () => {
-    const preloads = all('link[rel="preload"][as="font"]');
-    expect(preloads).toHaveLength(2);
-    for (const link of preloads) {
-      expect(link.attributes['type']).toBe('font/woff2');
-      expect(html).toContain(`url(${link.attributes['href']})`);
-    }
+  it('prints the AutoRepair JSON-LD of section 7.2, its url the canonical link, the less-than sign escaped', () => {
+    const source = jsonLdSource();
+    expect(source).not.toContain('<');
+    const data = JSON.parse(source) as Record<string, unknown>;
+    expect(data).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'AutoRepair',
+      name: 'MSP Fleet Service',
+      description: `Maintenance and repair for limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint${NBSP}Paul area.`,
+      url: 'https://mspfleetservice.com/',
+      telephone: '+16513840011',
+      email: 'service@mspfleetservice.com',
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: '7837 12th Ave S',
+        addressLocality: 'Bloomington',
+        addressRegion: 'MN',
+        postalCode: '55425',
+        addressCountry: 'US',
+      },
+      openingHoursSpecification: [
+        {
+          '@type': 'OpeningHoursSpecification',
+          dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+          opens: '06:00:00',
+          closes: '21:00:00',
+        },
+      ],
+    });
+    expect(data['url']).toBe(new URL('/', config.site).href);
+    expect(data['url']).toBe(attribute(one('link[rel="canonical"]'), 'href'));
   });
 
   it('requests nothing from another origin', () => {
@@ -382,5 +577,235 @@ describe('head (AC11)', () => {
     const sources = [...all('[src]').map((node) => node.attributes['src']), ...fetched.map((node) => node.attributes['href'])];
     expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) expect(source).toMatch(/^\/(?!\/)/);
+    expect(all('[srcset]')).toHaveLength(0);
+  });
+});
+
+/** One rule of the stylesheet, with the @media conditions around it, outermost first. */
+interface Rule {
+  media: string[];
+  prelude: string;
+  body: string;
+}
+
+/**
+ * The rules of a minified stylesheet, by a brace-matching walk: the build's
+ * CSS has no braces inside strings or comments. @media blocks are opened;
+ * every other at-rule (@font-face, @keyframes) is kept whole as one rule.
+ */
+function cssRules(css: string, media: string[] = []): Rule[] {
+  const rules: Rule[] = [];
+  let at = 0;
+  while (at < css.length) {
+    const open = css.indexOf('{', at);
+    if (open < 0) break;
+    let depth = 0;
+    let close = open;
+    for (; close < css.length; close++) {
+      if (css[close] === '{') depth++;
+      if (css[close] === '}' && --depth === 0) break;
+    }
+    if (depth !== 0) throw new Error(`Unclosed block at ${open}`);
+    const prelude = css.slice(at, open).trim();
+    const body = css.slice(open + 1, close);
+    if (prelude.startsWith('@media')) rules.push(...cssRules(body, [...media, prelude.slice('@media'.length).trim()]));
+    else rules.push({ media, prelude, body });
+    at = close + 1;
+  }
+  return rules;
+}
+
+/**
+ * A media condition in one spelling, whichever way the minifier writes it:
+ * lower case, no spaces, min-width:X as width>=X and max-width:X as width<=X
+ * (the same for height), a leading 0. as a bare point.
+ */
+function mediaKey(condition: string): string {
+  return condition
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/\((min|max)-(width|height):/g, (_, bound: string, axis: string) => `(${axis}${bound === 'min' ? '>=' : '<='}`)
+    .replace(/(?<![\d.])0\./g, '.');
+}
+
+/** The declarations of a rule body as [property, value], split at top-level semicolons. */
+function declarations(body: string): [string, string][] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === '(') depth++;
+    if (body[i] === ')') depth--;
+    if (body[i] === ';' && depth === 0) {
+      parts.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(body.slice(start));
+  return parts
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const colon = part.indexOf(':');
+      return [part.slice(0, colon).trim().toLowerCase(), part.slice(colon + 1).trim()];
+    });
+}
+
+describe('stylesheet (section 9.3)', () => {
+  let css = '';
+  let rules: Rule[] = [];
+  const NO_MOTION_PREFERENCE = '(prefers-reduced-motion:no-preference)';
+
+  beforeAll(() => {
+    expect(all('style')).toHaveLength(1);
+    css = stylesheet(page);
+    rules = cssRules(css);
+  });
+
+  const styleRules = (): Rule[] => rules.filter((rule) => !rule.prelude.startsWith('@'));
+  const keys = (rule: Rule): string[] => rule.media.map(mediaKey);
+
+  it('normalizes either spelling of a media condition', () => {
+    expect(mediaKey('(min-width: 70rem)')).toBe('(width>=70rem)');
+    expect(mediaKey('(width>=70rem)')).toBe('(width>=70rem)');
+    expect(mediaKey('(max-height: 0.5rem)')).toBe('(height<=.5rem)');
+    expect(mediaKey('(prefers-reduced-motion: no-preference) and (max-width: 69.99rem)')).toBe(
+      '(prefers-reduced-motion:no-preference)and(width<=69.99rem)',
+    );
+  });
+
+  it('moves only under prefers-reduced-motion: no-preference, with the one menu-drop animation', () => {
+    const moving = styleRules().filter((rule) =>
+      declarations(rule.body).some(
+        ([property, value]) => /^(transition|animation)(-|$)/.test(property) || (property === 'scroll-behavior' && value === 'smooth'),
+      ),
+    );
+    expect(moving.some((rule) => /(^|;)scroll-behavior:smooth/.test(rule.body))).toBe(true);
+    expect(moving.some((rule) => /(^|;)transition:/.test(rule.body))).toBe(true);
+    for (const rule of moving) expect(keys(rule).some((key) => key.includes(NO_MOTION_PREFERENCE)), rule.prelude).toBe(true);
+
+    const animated = styleRules().filter((rule) => declarations(rule.body).some(([property]) => /^animation(-|$)/.test(property)));
+    expect(animated).toHaveLength(1);
+    expect(keys(animated[0]!)).toEqual([`${NO_MOTION_PREFERENCE}and(width<=69.99rem)`]);
+    expect(animated[0]!.body).toMatch(/(^|;)animation:menu-drop\b/);
+    expect(rules.filter((rule) => rule.prelude.startsWith('@keyframes')).map((rule) => rule.prelude)).toEqual(['@keyframes menu-drop']);
+  });
+
+  it('makes only the header sticky, only from 30rem tall, and fixes nothing', () => {
+    const sticky = styleRules().filter((rule) => declarations(rule.body).some(([property, value]) => property === 'position' && value === 'sticky'));
+    expect(sticky.map((rule) => [rule.prelude, keys(rule)])).toEqual([['.site-header', ['(height>=30rem)']]]);
+    expect(css).not.toMatch(/position:\s*fixed/);
+  });
+
+  describe('type sizes (WCAG 1.4.4, failure F94)', () => {
+    const TOKENS = ['text', 'text-small', 'text-large', 'text-fine', 'h1', 'h2', 'h3', 'brand', 'step', 'footer-name'];
+
+    it('sets every font size through one of the ten type tokens', () => {
+      const sizes = styleRules().flatMap((rule) => declarations(rule.body).filter(([property]) => property === 'font-size').map(([, value]) => value));
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const size of sizes) expect(TOKENS.map((token) => `var(--${token})`)).toContain(size);
+      const shorthand = styleRules().flatMap((rule) => declarations(rule.body).filter(([property]) => property === 'font').map(([, value]) => value));
+      for (const value of shorthand) expect(value).toBe('inherit');
+    });
+
+    it('gives every type token a rem size or a clamp of rem and vw, so zoom grows text', () => {
+      const clamp = /^clamp\(\d*\.?\d+rem, ?\d*\.?\d+rem ?\+ ?\d*\.?\d+vw, ?\d*\.?\d+rem\)$/;
+      const rem = /^\d*\.?\d+rem$/;
+      for (const token of TOKENS) {
+        const values = styleRules().flatMap((rule) =>
+          declarations(rule.body)
+            .filter(([property]) => property === `--${token}`)
+            .map(([, value]) => value),
+        );
+        expect(values.length, token).toBeGreaterThan(0);
+        for (const value of values) expect(clamp.test(value) || rem.test(value), `--${token}: ${value}`).toBe(true);
+      }
+    });
+  });
+
+  it('uses red only on the Call buttons, the two fact links and the skip link focus, never in a selection', () => {
+    const red = /var\(--red(-press)?\)|#c8102e|#a30d25/i;
+    const allowed = (selector: string): boolean => /^\.button-red(?![\w-])/.test(selector) || ['.fact .text-link', '.skip-link:focus'].includes(selector);
+    const using = rules.filter((rule) => red.test(rule.body));
+    expect(using.length).toBeGreaterThan(1);
+    for (const rule of using) {
+      if (rule.prelude === ':root' && /(^|;)--red:/.test(rule.body)) {
+        expect(declarations(rule.body)).toEqual(expect.arrayContaining([['--red', expect.stringMatching(/^#c8102e$/i)], ['--red-press', expect.stringMatching(/^#a30d25$/i)]]));
+        continue;
+      }
+      for (const selector of rule.prelude.split(',')) expect(allowed(selector.trim()), rule.prelude).toBe(true);
+    }
+    expect(rules.filter((rule) => /(^|;)--red:/.test(rule.body))).toHaveLength(1);
+    const selections = rules.filter((rule) => rule.prelude.includes('::selection'));
+    expect(selections.length).toBeGreaterThan(0);
+    for (const rule of selections) expect(rule.body).not.toMatch(red);
+  });
+
+  it('draws no shadow, gradient or filter', () => {
+    expect(css).not.toMatch(/box-shadow|text-shadow|gradient\(|filter:/);
+  });
+
+  it('uses every custom property it defines, except the two the minifier adds', () => {
+    const defined = new Set([...css.matchAll(/(?<![\w-])(--[\w-]+):/g)].map((match) => match[1]!));
+    expect(defined.size).toBeGreaterThan(0);
+    const unused = [...defined]
+      .filter((name) => !['--lightningcss-light', '--lightningcss-dark'].includes(name))
+      .filter((name) => !new RegExp(`var\\(${name}[,)]`).test(css));
+    expect(unused).toEqual([]);
+  });
+
+  it('has rules for forced colors and for print', () => {
+    expect(rules.some((rule) => keys(rule).includes('(forced-colors:active)'))).toBe(true);
+    expect(rules.some((rule) => keys(rule).includes('print'))).toBe(true);
+  });
+
+  /**
+   * The declarations of every rule whose selector list holds the selector, under exactly the
+   * given media chain, as one map; values with their spaces removed, so either spelling passes.
+   */
+  const declared = (selector: string, media: string[] = []): Map<string, string> =>
+    new Map(
+      styleRules()
+        .filter((rule) => rule.prelude.split(',').map((part) => part.trim()).includes(selector))
+        .filter((rule) => keys(rule).join(' ') === media.join(' '))
+        .flatMap((rule) => declarations(rule.body))
+        .map(([property, value]): [string, string] => [property, value.replace(/\s+/g, '')]),
+    );
+
+  it('keeps each fact whole across pages and no section heading at a page foot, in print (section 4.3)', () => {
+    expect(declared('.fact', ['print']).get('break-inside')).toBe('avoid');
+    expect(declared('.section-title', ['print']).get('break-after')).toBe('avoid');
+  });
+
+  it('starts the focused skip link at the content edge, where the name starts (section 4.3)', () => {
+    expect(declared('.skip-link').get('left')).toBe('max(var(--gutter),(100%-var(--measure))/2)');
+  });
+
+  it('balances the lede and the hours sentence, in the opening and in the footer', () => {
+    expect(declared('.hero-lede').get('text-wrap')).toBe('balance');
+    expect(declared('.hero-hours').get('text-wrap')).toBe('balance');
+    expect(declared('.footer-hours').get('text-wrap')).toBe('balance');
+    expect(all('footer .footer-hours').length).toBe(1);
+  });
+
+  it('spreads the one row of makes with equal gaps from 72rem, each logo at its box width (section 4.3)', () => {
+    const row = declared('.makes-list', ['(width>=72rem)']);
+    expect(row.get('display')).toBe('flex');
+    expect(row.get('justify-content')).toBe('space-between');
+    expect(row.has('grid-template-columns')).toBe(false);
+    const logo = declared('.makes-list .make-logo', ['(width>=72rem)']);
+    expect(logo.get('width')).toBe('var(--logo-w,7rem)');
+    expect(logo.get('object-fit')).toBe('contain');
+  });
+
+  it("closes the phone menu with the panel's own edge when the menu is its last part (section 4.3)", () => {
+    expect(declared('.menu-list:last-child li:last-child a', ['(width<=69.99rem)']).get('border-bottom')).toMatch(/^(0|none)$/);
+  });
+
+  it('rules the trademark notice across the content width and gives the notice its measure (section 4.3)', () => {
+    const legal = declared('.footer-legal');
+    expect(legal.get('border-top')).toBe('1pxsolidvar(--rule-dark)');
+    expect(legal.has('max-width')).toBe(false);
+    expect(declared('.footer-legal p').get('max-width')).toBe('64ch');
   });
 });

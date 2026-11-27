@@ -1,0 +1,20 @@
+---
+/**
+ * The page any missing address answers with. Astro writes it to 404.html,
+ * which GitHub Pages serves with status 404
+ * (https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-custom-404-page-for-your-github-pages-site).
+ * It has no description, canonical link or structured data, and its menu
+ * links lead to the sections of the home page.
+ */
+import { business } from '../data/business';
+import Page from '../layouts/Page.astro';
+---
+<Page title={`Page not found | ${business.name}`} linkBase="/">
+  <section class="band not-found" data-band="light" aria-labelledby="not-found-title">
+    <div class="wrap">
+      <h1 id="not-found-title" class="display">Page not found</h1>
+      <p>There is no page at this address.</p>
+      <div class="actions"><a class="button button-outline-dark button-large" href="/">Go to the home page</a></div>
+    </div>
+  </section>
+</Page>

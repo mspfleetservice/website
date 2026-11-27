@@ -1,0 +1,9 @@
+---
+import { wholeParts } from '../lib/text';
+
+interface Props {
+  text: string;
+}
+const { text } = Astro.props;
+---
+{wholeParts(text).map(({ text: part, whole }) => (whole ? <span class="whole">{part}</span> : part))}

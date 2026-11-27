@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { business } from '../src/data/business';
 import { addressText } from '../src/lib/address';
-import { directionsHref, mailtoHref, telHref } from '../src/lib/links';
+import { directionsHref, mailtoHref, sitePathHref, telHref } from '../src/lib/links';
 
 describe('telHref', () => {
   it('writes the business phone as a global tel: URI (RFC 3966, E.164)', () => {
@@ -51,5 +51,18 @@ describe('directionsHref', () => {
 describe('address', () => {
   it('writes the address on one line', () => {
     expect(addressText(business.address)).toBe('7837 12th Ave S, Bloomington, MN 55425');
+  });
+});
+
+describe('sitePathHref', () => {
+  it('accepts a path on this site', () => {
+    expect(sitePathHref('/portal/')).toBe('/portal/');
+    expect(sitePathHref('/')).toBe('/');
+  });
+
+  it('refuses a relative path, another host and white space', () => {
+    for (const path of ['portal', '//example.com', 'https://example.com/portal/', '/por tal']) {
+      expect(() => sitePathHref(path), path).toThrow(`Not a site path: ${path}`);
+    }
   });
 });

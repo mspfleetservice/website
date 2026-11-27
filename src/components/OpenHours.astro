@@ -1,0 +1,11 @@
+---
+/**
+ * The opening hours as one sentence, from business.hours: the two times as
+ * time elements with their 24-hour values, then the open days in words.
+ */
+import { business } from '../data/business';
+import { daysText, timeText } from '../lib/hours';
+
+const { hours } = business;
+---
+Open <time datetime={hours.opens}>{timeText(hours.opens)}</time> to <time datetime={hours.closes}>{timeText(hours.closes)}</time>, {daysText(hours.days)}.

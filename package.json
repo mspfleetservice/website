@@ -11,15 +11,17 @@
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
     "test": "ASTRO_TELEMETRY_DISABLED=1 vitest run",
+    "validate": "html-validate dist/index.html dist/404.html",
     "astro": "ASTRO_TELEMETRY_DISABLED=1 astro"
   },
   "dependencies": {
-    "@fontsource/hind": "5.3.0",
+    "@fontsource-variable/archivo": "5.3.0",
     "astro": "7.4.13"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@types/node": "24.19.2",
+    "html-validate": "11.21.1",
     "typescript": "6.0.3",
     "ultrahtml": "1.7.0",
     "vitest": "5.1.1"

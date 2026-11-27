@@ -1,0 +1,56 @@
+---
+/**
+ * The black footer: the name and the description, then the address, the
+ * contact links, the hours and the Footer navigation, then the owner's notice
+ * for the make names and logos.
+ */
+import { business } from '../data/business';
+import { options } from '../data/options';
+import { sections } from '../data/sections';
+import { addressText } from '../lib/address';
+import { directionsHref, mailtoHref, sitePathHref, telHref } from '../lib/links';
+import OpenHours from './OpenHours.astro';
+import Words from './Words.astro';
+
+interface Props {
+  /** '' on the home page, so the menu links are "#vehicles"; '/' elsewhere, so they are "/#vehicles". */
+  linkBase: '' | '/';
+}
+const { linkBase } = Astro.props;
+const { address, hours, phone, email } = business;
+const [local, domain] = email.split('@');
+const loginHref = options.customerLoginPath && sitePathHref(options.customerLoginPath);
+---
+<footer class="site-footer" data-band="dark">
+  <div class="wrap">
+    <div class="footer-top">
+      <p class="footer-name display">{business.name}</p>
+      <p class="footer-line"><Words text={business.description} /></p>
+    </div>
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h2 class="footer-title">Address</h2>
+        <address>{address.street}<br />{address.locality}, {address.region}&nbsp;{address.postalCode}</address>
+        <p><a class="text-link" href={directionsHref(addressText(address))}>Get directions</a></p>
+      </div>
+      <div class="footer-col">
+        <h2 class="footer-title">Contact</h2>
+        <p><a class="text-link tel" href={telHref(phone.e164)}>{phone.display}</a></p>
+        <p><a class="text-link" href={mailtoHref(email)}>{local}@<wbr />{domain}</a></p>
+      </div>
+      <div class="footer-col">
+        <h2 class="footer-title">Hours</h2>
+        <p class="footer-hours"><OpenHours /></p>
+        <p><Words text={hours.afterHours} /></p>
+      </div>
+      <nav class="footer-col footer-menu-col" aria-label="Footer">
+        <h2 class="footer-title">Menu</h2>
+        <ul class="footer-menu">
+          {sections.map(({ id, label }) => <li><a class="text-link" href={`${linkBase}#${id}`}>{label}</a></li>)}
+          {loginHref && <li><a class="text-link" href={loginHref}>Customer login</a></li>}
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal"><p>{business.trademarkNotice}</p></div>
+  </div>
+</footer>

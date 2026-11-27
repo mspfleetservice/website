@@ -32,18 +32,38 @@ describe('autoRepairJsonLd', () => {
   });
 
   it('carries exactly what the page shows, and its url', () => {
-    expect(Object.keys(data)).toEqual(['@context', '@type', 'name', 'description', 'url', 'telephone', 'email', 'address']);
-    expect(data['description']).toBe('Repair for shuttle vans and other vehicles.');
+    expect(Object.keys(data)).toEqual([
+      '@context',
+      '@type',
+      'name',
+      'description',
+      'url',
+      'telephone',
+      'email',
+      'address',
+      'openingHoursSpecification',
+    ]);
+    // Saint and Paul are joined by a no-break space.
+    expect(data['description']).toBe(
+      'Maintenance and repair for limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint Paul area.',
+    );
   });
 
-  it('carries no opening hours (AC4)', () => {
-    expect(data).not.toHaveProperty('openingHoursSpecification');
-    expect(data).not.toHaveProperty('openingHours');
-    expect(JSON.stringify(data)).not.toMatch(/opening|hours|dayOfWeek|opens|closes/i);
+  it('carries the opening hours as one specification of the open days, in hh:mm:ss', () => {
+    expect(data['openingHoursSpecification']).toEqual([
+      {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: [...business.hours.days],
+        opens: '06:00:00',
+        closes: '21:00:00',
+      },
+    ]);
+    const [specification] = data['openingHoursSpecification'] as { dayOfWeek: string[] }[];
+    expect(specification!.dayOfWeek).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
   });
 
-  it('carries no geo, image or legal name', () => {
-    for (const key of ['geo', 'image', 'logo', 'legalName', 'sameAs']) {
+  it('carries no geo, image, legal name or other additions', () => {
+    for (const key of ['geo', 'image', 'logo', 'legalName', 'sameAs', 'areaServed', 'priceRange']) {
       expect(data).not.toHaveProperty(key);
     }
   });

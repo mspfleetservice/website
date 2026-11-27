@@ -1,210 +1,298 @@
 ---
 name: MSP Fleet Service
-description: A one-page business card set as a terminal wayfinding sign in black, red and white.
+description: The website of a fleet repair shop, set on black and white with one red for what you press.
 colors:
   red: "#C8102E"
-  black: "#0A0A0A"
+  red-press: "#A30D25"
+  black: "#000000"
+  ink: "#111214"
   white: "#FFFFFF"
-  white-secondary: "rgb(255 255 255 / 0.72)"
-  white-outline: "rgb(255 255 255 / 0.6)"
-  white-seam: "rgb(255 255 255 / 0.24)"
+  steel: "#EDEEF0"
+  panel: "#16171A"
+  on-dark-muted: "#B9BBBF"
+  on-light-muted: "#4A4D53"
+  rule-dark: "rgb(255 255 255 / 0.22)"
+  rule-light: "rgb(0 0 0 / 0.16)"
 typography:
   display:
-    fontFamily: "Hind, Frutiger, Segoe UI, Helvetica Neue, Arial, sans-serif"
-    fontSize: "6rem"
-    fontWeight: 600
-    lineHeight: 0.95
-    letterSpacing: "-0.02em"
+    fontFamily: "Archivo, Helvetica Neue, Arial, sans-serif"
+    fontSize: "3.5rem"
+    fontWeight: 700
+    lineHeight: 1.08
+    letterSpacing: "-0.01em"
+    fontVariation: "'wdth' 106"
   headline:
-    fontFamily: "Hind, Frutiger, Segoe UI, Helvetica Neue, Arial, sans-serif"
-    fontSize: "4rem"
-    fontWeight: 600
-    lineHeight: 1.1
-    letterSpacing: "-0.005em"
+    fontFamily: "Archivo, Helvetica Neue, Arial, sans-serif"
+    fontSize: "2.625rem"
+    fontWeight: 700
+    lineHeight: 1.08
+    letterSpacing: "-0.01em"
+    fontVariation: "'wdth' 106"
   title:
-    fontFamily: "Hind, Frutiger, Segoe UI, Helvetica Neue, Arial, sans-serif"
-    fontSize: "2.5rem"
-    fontWeight: 500
-    lineHeight: 1.1
-    letterSpacing: "-0.005em"
+    fontFamily: "Archivo, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1.5rem"
+    fontWeight: 650
+    lineHeight: 1.2
+  body-large:
+    fontFamily: "Archivo, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1.3125rem"
+    fontWeight: 400
+    lineHeight: 1.55
   body:
-    fontFamily: "Hind, Frutiger, Segoe UI, Helvetica Neue, Arial, sans-serif"
-    fontSize: "1.7rem"
-    fontWeight: 500
-    lineHeight: 1.25
+    fontFamily: "Archivo, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1.1875rem"
+    fontWeight: 400
+    lineHeight: 1.55
+  label:
+    fontFamily: "Archivo, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 700
+    lineHeight: 1.3
+  fine:
+    fontFamily: "Archivo, Helvetica Neue, Arial, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.55
 rounded:
-  tile: "0.575rem"
+  control: "3px"
 spacing:
-  module: "5.75rem"
-  gutter: "3.5rem"
-  measure: "100rem"
+  gutter: "3rem"
+  measure: "80rem"
+  band: "6.5rem"
+  header: "4.75rem"
 components:
-  head:
+  header:
     backgroundColor: "{colors.black}"
     textColor: "{colors.white}"
-    typography: "{typography.display}"
-    padding: "3.85rem 3.5rem 3.15rem"
-  blade:
-    backgroundColor: "{colors.black}"
-    textColor: "{colors.white}"
-    typography: "{typography.title}"
-    padding: "0.92rem 3.5rem"
-  blade-call:
+    height: "{spacing.header}"
+  button-call:
     backgroundColor: "{colors.red}"
     textColor: "{colors.white}"
-    typography: "{typography.headline}"
-    padding: "0.92rem 3.5rem"
-  tile:
+    rounded: "{rounded.control}"
+    padding: "0.75rem 1.375rem"
+    height: "3.25rem"
+  button-call-hover:
+    backgroundColor: "{colors.red-press}"
     textColor: "{colors.white}"
-    rounded: "{rounded.tile}"
-    size: "{spacing.module}"
-  tile-inverted:
-    backgroundColor: "{colors.white}"
+  button-outline-light:
+    textColor: "{colors.white}"
+    rounded: "{rounded.control}"
+    padding: "0.75rem 1.375rem"
+  button-outline-dark:
     textColor: "{colors.black}"
-    rounded: "{rounded.tile}"
-    size: "{spacing.module}"
-  tile-call:
+    rounded: "{rounded.control}"
+    padding: "0.625rem 1.25rem"
+  menu-panel:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.white}"
+  band:
     backgroundColor: "{colors.white}"
-    textColor: "{colors.red}"
-    rounded: "{rounded.tile}"
-    size: "{spacing.module}"
-  tile-call-inverted:
+    textColor: "{colors.ink}"
+    padding: "{spacing.band} 0"
+  band-steel:
+    backgroundColor: "{colors.steel}"
+    textColor: "{colors.ink}"
+  footer:
     backgroundColor: "{colors.black}"
     textColor: "{colors.white}"
-    rounded: "{rounded.tile}"
-    size: "{spacing.module}"
-  arrow:
-    textColor: "{colors.red}"
-    size: "4.025rem"
-  arrow-call:
-    textColor: "{colors.white}"
-    size: "4.025rem"
 ---
 
 # Design System: MSP Fleet Service
 
 ## Overview
 
-**Creative North Star: "The Terminal Wayfinding Sign"**
+**Creative North Star: "The Shop Floor"**
 
-The page is one satin black sign face hung at an airport curb. A head carries the name as the largest legend with one line under it, and three full-width blades share the rest of the height: the red Call blade directly under the head, then the address, then the email. Each blade is a destination: a pictogram tile, a white legend, and an arrow at the far end. Pressing a blade goes where it points. The sign is read at a glance from across a lane, so it is dense in meaning and sparse in material: three inks, one typeface at two weights, one module.
+A normal website for phones and desks, read from top to bottom in the order a visitor expects: a black header with the name, the menu and a red Call; a black opening with the headline, the lede, the hours and the two actions; white sections for the vehicles with their makes and for the services; one steel band for how a job goes; a white section for the location and hours; and a black footer. Nothing about the layout has to be learned. It is the conventional business website, made with care.
 
-The system is flat and literal. The Call blade is a solid red field whose own edges set it off from the head and from the blade under it, one hairline seam divides the address and email blades, and nothing floats, glows or casts a shadow. Motion is a single authored moment, a red wipe that fills the Call blade from the left over a row that is already readable, plus a short reply to every hover, focus and press. The direction rejects the repair-shop template of a dark photo hero, a pair of buttons and three info cards.
+Its own idea is the heavy rule things stand on, as vehicles stand on a shop floor. The three vehicle drawings stand on one ground rule, the three services sit under one rule, the four steps run on one track, each fact sits under a short rule, and while there is no photo the headline stands on a white rule across the opening. Structure comes from those rules and from hairlines, never from boxes. The system is flat: no shadows, gradients or cards.
 
 **Key Characteristics:**
-- A black sign face, white legends, one red, and white at three opacities for everything secondary.
-- Hind at 500 and 600, set like sign legends: tight, balanced, large.
-- One module, the pictogram tile, sizes every gap, row, corner and arrow.
-- Three full-bleed blades of one height; the red Call blade comes first, directly under the head, and is the loudest, and one 1px seam divides the two black blades.
-- Fluid sizes: every size is a `clamp()` between a phone floor and a wide-screen ceiling, and every type size carries a rem part so text grows with browser zoom.
+- Black and white grounds and one steel band; red only on what you press.
+- Archivo variable, one family; display type at 700 and 106 percent width.
+- Heavy rules (4px and 3px) and 1px hairlines for structure.
+- Line drawings in one stroke, in the ink of their band.
+- The makes as an open strip of their own logos, with nothing drawn around them.
+- Fluid sizes: every type size is a rem value or a `clamp()` with a rem part, so text grows with browser zoom.
 
 ## Colors
 
-Three inks on a sign face: black ground, white legends, and one red that means "act here".
+Two grounds, black and white, one cool steel band between them, and one red that means "press here".
 
 ### Primary
-- **Signal Red** (`red`): fills the Call blade and draws every arrow on the black blades. It is also the ink of the handset pictogram inside the Call blade's white tile. White on it measures 5.88:1; as an arrow on black it measures 3.37:1, above the 3:1 WCAG 1.4.11 asks of graphics.
+- **Call Red** (`red`): fills the Call buttons (the header Call and the opening's Call), underlines the two fact links (the phone number and the email under Location and hours) and rings the skip link when it has focus. White text on it measures 5.88:1.
+- **Pressed Red** (`red-press`): the Call buttons on hover and while pressed. White text on it measures 7.95:1.
 
 ### Neutral
-- **Sign Black** (`black`): the whole ground, the head and the black blades; also the browser theme color, the scrollbar track and the ink of selected text. On the Call blade it becomes the inverted tile fill.
-- **Legend White** (`white`): every primary legend, the name, pictogram strokes on black, the Call blade's tile fill and arrow, the 3px keyboard focus ring (19.8:1 on black), and, at 99% opacity, the ground of selected text.
-- **Secondary White** (`white-secondary`): the one-line description under the name (10.25:1 on black).
-- **Tile Outline White** (`white-outline`): the 1.5px outline of every tile at rest, and the scrollbar thumb.
-- **Seam White** (`white-seam`): the 1px seam at the top of each black blade that does not sit directly under the Call blade; on the page that is the one seam, above the email blade. It is decorative; the legends carry the meaning.
+- **Shop Black** (`black`): the header, the opening and the footer; every heavy rule on white and steel; the border and text of the dark outline button, and its fill on hover; the step markers; the line drawings and the service icons; the focus ring on light bands; the browser's theme color.
+- **Ink** (`ink`): text on white and on steel, 18.74:1 on white and 16.14:1 on steel. At 99 percent opacity it is the ground of selected text on light bands.
+- **White** (`white`): the white bands and text on black; the headline's rule in the opening; the border of the light outline button, and its fill on hover; the focus ring on dark bands; the ground of the skip link. At 99 percent opacity it is the ground of selected text on dark bands.
+- **Steel** (`steel`): the How it works band, the one band that is neither black nor white; the ground of the location photo while it loads.
+- **Panel** (`panel`): the open phone menu; the ground of the opening photo while it loads.
+- **Muted on Dark** (`on-dark-muted`): secondary text on black: the lede, the footer's description, headings and notice, and the customer login link. It measures 10.92:1 on black and 9.32:1 on the panel.
+- **Muted on Light** (`on-light-muted`): secondary text on white and steel: the service lines, the fact labels, the after-hours note and the sentence on the 404 page. It measures 8.48:1 on white and 7.30:1 on steel.
+- **Dark Hairline** (`rule-dark`): hairlines on black: under the header, under each link of the phone menu, under the footer's name and description, above the trademark notice, and before the login link in the wide header; the menu button's border at rest.
+- **Light Hairline** (`rule-light`): hairlines on white: between the vehicle bays, between the services, and where one white section follows another.
 
 ### Named Rules
-**The Three Inks Rule.** The sign face is black, red and white. Anything quieter than a legend is white at reduced opacity (72%, 60% or 24%), never a grey hex or a fourth hue.
+**The One Red Rule.** Red fills the Call buttons, underlines the two fact links and rings the focused skip link. Nothing that is not pressed is red: no heading, rule, icon, drawing, ground or text selection. Selected text is the inversion of its band (ink on light bands, white on dark bands, each at 99 percent opacity, because WebKit paints an opaque selection ground translucent). The make logos keep their own colors; they are the makers' marks, shown unaltered.
 
-**The One Red Rule.** Red fills the Call blade and draws the arrows. No legend, heading, tile outline or seam on the black face is red, and no text selection is red: selected text is the white inversion, a Legend White ground at 99% opacity (`rgb(255 255 255 / 0.99)`) and Sign Black ink, on every blade, the Call blade included. The ground stays just under opaque because WebKit paints an opaque selection ground translucent; at 99% it renders white in WebKit and Chromium, over the black face and over the red Call blade.
+**The Two Grounds Rule.** Black at the top and at the bottom of the page (the header, the opening, the footer), white between, and one steel band. Never a fourth ground.
 
 ## Typography
 
-**Display Font:** Hind (with Frutiger, Segoe UI, Helvetica Neue, Arial, sans-serif)
-**Body Font:** Hind, the same family
+**Display Font:** Archivo (with Helvetica Neue, Arial, sans-serif)
+**Body Font:** Archivo, the same family
 
-**Character:** One humanist sans at two weights, self-hosted (Latin subset, weights 500 and 600 only, both preloaded, `font-display: swap`). Legends are tight, balanced with `text-wrap: balance`, and large enough to read from across a room.
+**Character:** One variable grotesque, self-hosted from the npm package @fontsource-variable/archivo: the Latin subset, weight 100–900 and width 62–125 percent in one preloaded file, with `font-display: swap`. Display type is bold, a little wide, tight and balanced; running text is plain 400 with open leading (1.55).
 
 ### Hierarchy
-The frontmatter records each size at its wide-screen ceiling; the full fluid value is listed here. Each middle term is the straight line through the size the page renders at 390px and at 1440px wide. Every size sits at its floor at 390px and below; the name, the description and the row legends reach their ceilings at 1440px, the Call legend at about 1500px.
-- **Display** (600, `clamp(2.6rem, 1.3371rem + 5.181vw, 6rem)`, 0.95, -0.02em): the business name in the head, the largest legend on the sign.
-- **Headline** (600, `clamp(1.7rem, 0.894rem + 3.3067vw, 4rem)`, 1.1, -0.005em): the Call blade legend, the largest row legend.
-- **Title** (500, `clamp(1.16rem, 0.6623rem + 2.0419vw, 2.5rem)`, 1.1, -0.005em): the address and email legends. The floor is the largest size at which the email stays on one line at 375px wide. Legends wrap anywhere only as a last resort (`overflow-wrap: anywhere`).
-- **Body** (500, `clamp(1.1rem, 0.8771rem + 0.9143vw, 1.7rem)`, 1.25): the one-line description under the name, in Secondary White, set 0.6em below it.
+The frontmatter records each size at its ceiling; the full value is listed here. `font-stretch` is 106% on display type, the brand and the service names from 30rem wide, and 100 percent below.
+- **Display** (700, `--h1`: `clamp(2.125rem, 1.45rem + 2.6vw, 3.5rem)`, 1.08, -0.01em, 106 percent wide): the opening headline and the 404 headline.
+- **Headline** (700, `--h2`: `clamp(1.75rem, 1.4rem + 1.4vw, 2.625rem)`, 1.08, -0.01em, 106 percent wide): the section headings.
+- **Step number** (700, `--step`: `clamp(1.75rem, 1.45rem + 1.2vw, 2.625rem)`, line height 1, 106 percent wide): the numbers of the four steps.
+- **Footer name** (700, `--footer-name`: `clamp(1.375rem, 1.1rem + 1.1vw, 2rem)`, 1.08, 106 percent wide): the name in the footer.
+- **Title** (`--h3`: `clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem)`): the vehicle names and the "Makes we service" heading at 650 (1.2); the service names at 700, 106 percent wide (1.15); the fact values at 600 (1.3).
+- **Brand** (700, `--brand`: `clamp(1.0625rem, 0.98rem + 0.35vw, 1.3125rem)`, 1.1, -0.005em, 106 percent wide): the name in the header. Below 22.5rem wide it takes the Label size.
+- **Body Large** (`--text-large`: `clamp(1.125rem, 1.04rem + 0.35vw, 1.3125rem)`): the lede at 400 in Muted on Dark and the 404 sentence at 400 in Muted on Light (1.55); the step sentences at 600 (1.35); the large buttons and the links of the phone menu at 650.
+- **Body** (400, `--text`: `clamp(1.0625rem, 1rem + 0.2vw, 1.1875rem)`, 1.55): running text: the service lines, the after-hours note, the footer's description and columns; the opening's hours line at 600 (1.4).
+- **Label** (`--text-small`: `1rem`): the buttons at 650 (1.2); the menu links in the wide header at 500; the menu button at 600; the fact labels (1.3) and the footer headings at 700, muted.
+- **Fine** (400, `--text-fine`: `0.875rem`, 1.55): the trademark notice in the footer.
+
+Every size is `clamp(rem, rem + vw, rem)` or rem, and every `font-size` names one of these ten tokens, so browser zoom grows all text (WCAG 1.4.4; failure F94: https://www.w3.org/WAI/WCAG22/Techniques/failures/F94).
 
 ### Named Rules
-**The Two Weights Rule.** Hind 600 sets the name and the Call legend; Hind 500 sets everything else. No third weight, no italic, no second family.
+**The One Family Rule.** One family, Archivo, at the weights 400, 500, 600, 650 and 700. No italic and no second family.
 
-**The Fluid Ceiling Rule.** Every size is a `clamp()` that reaches its floor on phones and its ceiling on wide screens. A type size is `clamp(floor, rem + vw, ceiling)`, never viewport units alone, so browser zoom grows the text (WCAG 1.4.4; failure F94, https://www.w3.org/WAI/WCAG22/Techniques/failures/F94). A new type size takes the straight line through its sizes at 390px and 1440px wide. The spatial measures, the module and the gutter, are `clamp(floor, vw, ceiling)`.
-
-**The Whole Parts Rule.** Long legends break between whole parts: the phone number, the street, the city line, and the state with its ZIP code each wrap as a unit, and the email breaks only after the `@`. From 375px wide the email sits on one line. A part breaks inside itself only when it alone is wider than its line, which happens below 320px wide or on a phone with increased text spacing; it then breaks between whole words, and the email may break before the `@`.
+**The Whole Parts Rule.** A word joined by a hyphen or a dash ("light-duty", "Minneapolis–Saint", "After-hours", "drop-off") never breaks at the join: it is held with `white-space: nowrap` on plain inline text, never an inline block, so the sentence stays one run for assistive technology. A phone number stays on one line; a no-break space joins Saint and Paul, each time and its AM or PM, and the state and its ZIP code; the email offers a line break after the `@`.
 
 ## Layout
 
-The page is a two-row grid at least one small-viewport tall (`100svh`): the head, then the sign. The sign holds one address block, a grid of three equal rows (`repeat(3, 1fr)`), so the Call, address and email blades share the height under the head and keep one height.
+The content sits in one centered column: the measure (`80rem`, `spacing.measure`) with a side gutter of `clamp(1rem, 4vw, 3rem)` or the device's safe area, whichever is larger (3rem at its ceiling, `spacing.gutter`). Grounds run the full width; content stays in the measure.
 
-Every blade is a three-column grid: the tile (one module), the legend (`minmax(0, 1fr)`), and the arrow (`auto`, right-aligned), vertically centered. The column gap is 0.34 module, the block padding 0.16 module, and the minimum blade height 1.64 module. The module is `clamp(3rem, 6.4vw, 5.75rem)`.
+**Bands, in order:** the black header; the black opening; the white Vehicles we service band; the white Services band; the steel How it works band; the white Location and hours band; the black footer. A band has `clamp(3.5rem, 2.25rem + 5vw, 6.5rem)` of padding above and below (6.5rem at its ceiling, `spacing.band`). Where one white band follows another, the second gives up its top padding, and its content starts with a Light Hairline across the measure with the band padding under it, so the two read as one white ground divided by a line.
 
-Blades and the head are full-bleed. Their content is inset by the gutter, `clamp(1.25rem, 3.9vw, 3.5rem)`, plus the device safe area, or by half the space beyond the 100rem measure, whichever is larger; from about 107rem the content stops widening while the fills run edge to edge. The head's padding is 1.1 gutter above, plus the top safe area, and 0.9 gutter below; the last blade adds the bottom safe area to its block padding.
+**The header** bar is at least `4rem` tall below 70rem and `4.75rem` from 70rem (`spacing.header`), under the device's top safe area. The page's scroll padding is the header's height plus the top safe area plus 1rem, so an anchor jump or a focused element never ends under it.
 
-Below 40rem the arrows shrink from 0.7 to 0.6 module. It is the page's one width breakpoint; every other size follows its `clamp()`.
+**Breakpoints** (in rem, so they follow the text size):
+- **22.5rem wide:** below it the brand takes the Label size.
+- **25rem wide:** below it the menu button shows its icon only; the word "Menu" is visually hidden, never removed.
+- **30rem wide:** from it display type, the brand and the service names are 106 percent wide, and the opening's two buttons sit side by side; below it they stack at full width.
+- **30rem tall:** from it the header is sticky; below it the header scrolls with the page.
+- **36rem and 72rem wide:** the makes go from two across to four, and from four to one row of eight with equal gaps.
+- **37.5rem wide:** from it the header Call shows the phone number beside the word Call.
+- **40rem wide:** the facts and the footer columns go two by two; the photo boxes change from 4:3 to 16:9.
+- **48rem wide:** the vehicles go from one column to three equal bays.
+- **64rem wide:** the services become three plates, the steps four on a track, the opening's text two columns, and the footer four columns; a configured photo moves beside the text.
+- **70rem wide:** the menu sits inline in the header, and the header grows to 4.75rem.
 
-**The One Module Rule.** The tile is the unit. Gaps, blade heights, padding, arrow size, arrow travel and the tile corner are fractions of it; nothing on the sign is sized on its own.
+**The two photo slots.** Each slot exists only when a photo is configured; this build has none.
+- **Opening, no photo (shipped):** a masthead on black. The headline stands on a 4px white rule that spans the content width. Below 64rem one column follows it: the lede, the hours, the buttons. From 64rem the text is a grid of `minmax(0, 1fr) auto` with a column gap of `clamp(2rem, 4vw, 4.5rem)`: the headline spans both columns on one line, the lede and the hours take the left column under the rule, and the two buttons take the right column, top-aligned with the lede.
+- **Opening, with a photo:** the headline has no rule. Below 64rem the photo follows the text at full width, 4:3 below 40rem and 16:9 from 40rem. From 64rem the band has four columns (`1fr`, seven twelfths of the content width, five twelfths of it, `1fr`): the text sits in the second, vertically centered, and the photo fills the third and the fourth to the right edge, as tall as the band and at least 28rem.
+- **Location, no photo (shipped):** the four facts span the measure, one column below 40rem and two by two from 40rem, so they read as a spec sheet.
+- **Location, with a photo:** below 64rem the photo follows the facts at the content width, 4:3, then 16:9 from 40rem. From 64rem the facts and the photo share `minmax(0, 7fr) minmax(0, 5fr)` with the heading across both, and the photo stretches to the facts' height, at least 20rem.
+- **The photo box:** the layout sizes the box (a ratio, or the height of the text beside it); the image inside it is absolutely positioned and covers it (`object-fit: cover`, centered), so a photo never sets its band's height. While it loads, the box shows the Panel (opening) or Steel (location).
 
 ## Elevation & Depth
 
-The sign is flat. There are no shadows, gradients or raised surfaces. Separation comes from the red Call blade and from 1px seams in Seam White. The Call blade's own edges stand in for seams: it draws none against the head, and the blade under it draws none either. Every other black blade starts with a seam, which on the page is the one seam, between the address and email blades. The Call blade's red fill is a separate layer under its content, reaching over the blade's 1px top edge, so it can wipe in on load without moving the legend.
+Flat. There are no shadows, gradients, glows or raised surfaces; depth is a ground or a rule. Two things are layered. The header is sticky from 30rem tall, and the page scrolls under it. The open phone menu drops from the header over the page, and the rest of the page dims to 60 percent black; the dim belongs to the header, so a tap on it closes the menu and reaches nothing under it.
 
 ### Named Rules
-**The Flat Face Rule.** Depth is a seam or a fill, never a shadow. A new element sits on the face like a decal.
+**The Flat Floor Rule.** Things stand on rules and grounds, not in boxes, and nothing casts a shadow. The sticky header and the open menu are the only layers.
 
 ## Shapes
 
-Blades are plain rectangles, full-bleed, with no corners. Tiles are square, one module on each side, with a slightly softened corner of one tenth of a module and a 1.5px outline. Pictograms are 48-unit SVGs drawn in `currentColor` with a 4-unit round stroke and round joins, scaled to 56% of the tile: a handset, a map pin, an envelope. Arrows are the same 48-unit grid with a 5-unit square stroke; the directions arrow is the right arrow turned 45 degrees up.
+- **Corners:** 3px on controls only, the buttons and the menu button (`rounded.control`). Everything else is square.
+- **Rules:** 4px black for the vehicles' ground and above the services, and 4px white under the headline when there is no photo; 3px black for the step track and above each fact; 1px hairlines everywhere else. The step markers are 15px black squares set on the track.
+- **Line drawings:** the three vehicles are side views facing right, drawn to one scale on one ground line, in black with a 2.25 stroke that does not scale with the drawing (`vector-effect: non-scaling-stroke`), round joins and caps, and no fill.
+- **Icons:** the interface icons (phone, pin, clock, person, menu, close) sit on a 24-unit grid with a 2-unit square stroke in `currentColor`, sized 1.25em beside their words. The three service icons (a drop, a wrench, a gauge) sit on the same grid with a 1.6-unit round stroke in black, 2.5rem square. Every drawing and icon is hidden from assistive technology; the words beside it say the same.
 
 ## Components
 
-### Head
-Quiet frame, loud name.
-- **Content:** the name in Display, the description in Body and Secondary White below it.
-- **Spacing:** gutter-based padding with the safe area on top; the Call blade's red field meets it with no seam.
+### Header and menu
+One black row: the name at the left, then the Main navigation, then the red Call; a Dark Hairline under it.
+- **Below 70rem:** the menu button (a 2px Dark Hairline border, 3px corners, the menu icon and the word "Menu"; the border turns white on hover, and the icon becomes a close icon while the menu is open) opens a panel that drops under the bar, full width, on the Panel ground. Each link is a 3.5rem row in Body Large at 650 with a Dark Hairline under it and an underline on hover; without the login link the last row has no hairline, so the panel's own bottom edge is the one line that closes it. When the customer login is configured, its link comes last, in Muted on Dark with the person icon, white and underlined on hover. The page under the panel dims to 60 percent black, and a tap or click on the dim closes the panel. The header Call stays on top and works while the panel is open.
+- **From 70rem:** the four links sit inline in Label at 500, with a 2px underline 0.4em below on hover; when the login is configured, its link follows behind a 1px Dark Hairline divider. There is no menu button. The name never shrinks: when the row has no room, which happens only with the login link shown and wider text spacing (WCAG 1.4.12), the Call, or the menu and the Call, moves to a second row at the right.
+- **The header Call:** a red button with the phone icon. It shows the word Call, and the number beside it from 37.5rem; its accessible name holds the number at every width.
+- **Without script:** no menu button; below 70rem the links wrap in a row under the name and the header scrolls with the page.
+- **Motion:** the panel drops open over 200ms (`clip-path`) under `prefers-reduced-motion: no-preference`, and menu links glide to their section under the same condition, from where the page is; a page that opens at a section lands there at once; with reduced motion the panel appears at once and links jump.
 
-### Call Blade
-The primary action, first on the sign, directly under the head.
-- **Rest:** Signal Red fill, legend in Headline, a white tile with a red handset, and a white arrow.
-- **Hover, keyboard focus, press:** the tile inverts to a black fill with white ink; the arrow advances as on the black blades, and the motion is theirs. The white focus ring measures 5.88:1 on red.
-- **Load:** the red layer scales in from the left over 700ms on `cubic-bezier(0.16, 1, 0.3, 1)`, the easing of every state reply. It is the only load animation on the page.
+### Buttons
+Square controls with 3px corners, weight 650 and a 2px border, the icon and the words 0.625rem apart: 2.75rem tall at the Label size (padding 0.625rem 1.25rem), or 3.25rem tall at Body Large (padding 0.75rem 1.375rem) in the opening and on the 404 page.
 
-### Destination Blades
-Each black blade is a link to one destination: the address opens directions, the email opens a message.
-- **Rest:** Sign Black ground, white legend in Title, a tile with a Tile Outline White outline and white pictogram, and a red arrow (0.7 module) at the end.
-- **Hover, keyboard focus, press:** the tile inverts to a white fill with black ink, and the arrow advances 0.25 module (0.4 module on press). Hover applies only on devices with a fine pointer that can hover. Keyboard focus also draws a 3px white ring 4px inside the blade.
-- **Motion:** 160ms, `cubic-bezier(0.16, 1, 0.3, 1)`, on the tile's colors and the arrow's transform. With reduced motion requested, the tile still inverts at once and the arrow stays put.
-- **Touch:** the tap highlight is off and the pressed state marks a tap. Each link blade, the Call blade included, carries an empty passive touch listener, the condition Apple documents for iOS Safari to apply `:active`.
+| Element | Rest | Hover | Keyboard focus | Press |
+|---|---|---|---|---|
+| Red button | Call Red, white text | Pressed Red | 3px ring 3px outside, white on dark bands, black on light | Pressed Red, moves down 1px |
+| Outline light (on black) | 2px white border, white text | fills white, black text | white ring | the same as hover, down 1px |
+| Outline dark (on white) | 2px black border, black text | fills black, white text | black ring | the same, down 1px |
+| Menu button | 2px Dark Hairline border | white border | white ring | the system tap highlight on iOS |
+| Menu link, wide header | white, no underline | 2px underline 0.4em below | white ring | |
+| Menu link, panel | 3.5rem row | underline | white ring | |
+| Login link | Muted on Dark | white, underline | white ring | |
+| Text links (facts, footer) | 1px underline 0.22em below (facts: 2px red underline) | 2px (facts: 3px) | ring of the band | |
+| Skip link | off screen | | on screen, white, with a red ring 2px outside | |
 
-### Pictogram Tile
-- **Shape:** square, one module, corner one tenth of a module, 1.5px outline.
-- **Colors:** transparent with a Tile Outline White outline on black blades, white with red ink on the Call blade; the inverted states are listed with each blade.
+Colors change over 160ms on `cubic-bezier(0.16, 1, 0.3, 1)`. The transitions and the 1px press exist only under `prefers-reduced-motion: no-preference`; with reduced motion the colors change at once. On iOS the press shows the system tap highlight.
 
-### Forced Colors and Print
-- **Forced colors:** tile outlines take `CanvasText`, the Call blade gets a 2px `CanvasText` border and drops its red layer, and arrows take `LinkText`.
-- **Print:** a white ground with black text and a black seam; the Call blade is outlined 2px in red instead of filled, tiles are outlined in black, and every arrow is red, the Call arrow included.
+### Opening
+The black band under the header, named by its headline. The headline in Display; the lede in Body Large, Muted on Dark, at most 32em wide, its lines balanced; the hours line with the clock icon in Body at 600, balanced too, so it breaks after "9:00 PM," when it needs two lines; then the actions: the red Call with the number and "Get directions" as a light outline button, both large. Without a photo it is the masthead of the Layout section; with one, the photo takes the right five twelfths from 64rem and sits under the text below it.
+
+### Vehicle bays
+Three bays, each a line drawing standing on its floor, a 4px black rule, with the vehicle name in Title under it. Below 48rem the bays stack, each on its own rule. From 48rem they are three equal bays whose floors join into one continuous rule through the gaps, with Light Hairlines rising between the bays.
+
+### Makes strip
+The "Makes we service" heading in Title at 650, then the eight logos as images in an open grid: two across and four from 36rem, each centered in its cell; from 72rem one row of eight spread edge to edge with equal gaps between the logos; with no border, ground, outline or separator around any of them. Each logo keeps its own colors and ratio and is drawn as large as its box allows (`max-width: min(100%, var(--logo-w))`, `max-height: var(--logo-h)`), so emblems, ovals and wordmarks carry about the same weight and each shrinks with its column (in the one row each is as wide as its box limit, `object-fit: contain`):
+
+| Make | Box limit (width, height) |
+|---|---|
+| Ford | 7.5rem, 2.75rem |
+| Chevrolet | 6.5rem, 3.4rem |
+| Cadillac | 7.5rem, 3.1rem |
+| Mercedes-Benz | 3.75rem, 3.75rem |
+| Dodge | 8rem, 1.25rem |
+| Ram | 8rem, 0.8rem |
+| GMC | 7rem, 1.6rem |
+| Volvo | 3.75rem, 3.75rem |
+
+A make without its own limit gets 7rem by 3rem. The alternative text of each logo is the make's name.
+
+### Service plates
+Under one 4px black rule. Below 64rem each service is a row: the icon beside the name (Title at 700, 106 percent wide), the line under the name in Body and Muted on Light, at most 26em wide, and a Light Hairline under the row. From 64rem the three are plates side by side, the icon above the name, with Light Hairlines between them and the first plate flush with the measure.
+
+### Steps
+On the steel band. Below 64rem each step is a row under a 3px black rule: the number (Step number) in a 2.75rem column and the sentence beside it in Body Large at 600, at most 22em wide. From 64rem the four steps stand in four columns on one 3px track that continues through the gaps, each starting at a 15px black square marker. The numbers are real text, read with their step.
+
+### Facts
+Location and hours holds four facts (Address, Hours, Phone, Email), each under a 3px black rule: the label in Label at 700 and Muted on Light, then the value in Title at 600. Under the address sits a dark outline "Get directions" button; under the hours, the after-hours note in Body and Muted on Light. The phone number and the email are text links with a 2px red underline, 3px on hover.
+
+### Footer
+Black. The name (Footer name) and the one-sentence description (Muted on Dark) over a Dark Hairline; then four columns: Address (with Get directions), Contact (the phone and the email), Hours, and the Footer navigation headed Menu. They are one column below 40rem, two from 40rem and four from 64rem, each headed in Label at 700 and Muted on Dark, with underlined text links. The hours sentence is balanced, as in the opening, so no word or two is left alone on its last line. Last comes the trademark notice in Fine and Muted on Dark, at most `64ch` wide (under 80 characters a line), under a Dark Hairline that spans the content width like the one under the name. The bottom padding adds the device's safe area.
+
+### 404
+One white band under the same header: the headline "Page not found" in Display, one sentence in Body Large and Muted on Light, and a large dark outline button, "Go to the home page". The header and the footer are the home page's, and their menu links lead to its sections.
+
+### Skip link
+"Skip to main content", the first thing on every page, off screen until it has focus; then it shows at the top, at the content's left edge over the name, white with black text, ringed in red 3px wide and 2px outside.
+
+### Forced colors and print
+- **Forced colors:** the rules, the step markers and the step track take the text color (`CanvasText`); the drawings and the service icons stroke in it; the makes strip keeps a white ground with 1rem of padding (`forced-color-adjust: none`), so the dark logos stay visible; a photo gets a `CanvasText` border. Everything else takes the system colors the browser forces.
+- **Print:** dark text on white (black, Ink and Muted on Light), with no colored ground. The header is static and uncolored, without its controls; the menu, the header Call, the buttons, the footer menu, the skip link and any photo are left out; the headline's rule prints black and text links print without underlines. The opening's text, the drawings, the makes in their own colors, the services, the steps and the four facts print; each fact stays whole on one page, and no section heading is left alone at the foot of a page.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** size every new gap, height and icon as a fraction of the module (`clamp(3rem, 6.4vw, 5.75rem)`).
-- **Do** write a new type size as `clamp(floor, rem + vw, ceiling)`, the straight line through its sizes at 390px and 1440px wide.
-- **Do** keep red to the Call blade and the arrows.
-- **Do** start each black blade with the 1px Seam White seam, except the blade directly under the Call blade; the red field is the edge there.
-- **Do** set anything secondary in white at reduced opacity: 72% for text, 60% for outlines, 24% for seams.
-- **Do** give every link blade all three states: the tile inverts, the arrow advances, and keyboard focus draws the 3px inset white ring.
-- **Do** run every transition and the load wipe only under `prefers-reduced-motion: no-preference`; the color changes still happen without it.
-- **Do** draw pictograms on the 48-unit grid with a 4-unit round stroke in `currentColor`.
+- **Do** keep red to what you press: the Call buttons, the fact links' underline and the focused skip link.
+- **Do** stand new content on a rule (4px, 3px or a hairline) rather than in a box.
+- **Do** size text with the ten type tokens; a new size is a token written as `clamp(rem, rem + vw, rem)` or rem.
+- **Do** give every control the three states: hover, keyboard focus with the 3px ring of its band, and press.
+- **Do** keep motion under `prefers-reduced-motion: no-preference`.
+- **Do** keep the makes as logos, in their own colors, with nothing drawn around them.
+- **Do** show a photo only when one is configured.
 
 ### Don't:
-- **Don't** add shadows, gradients or cards; the face is flat.
-- **Don't** use a third weight or a second typeface.
-- **Don't** size text in viewport units alone; browser zoom has to grow it (WCAG 1.4.4).
-- **Don't** color a legend, heading, tile outline or seam red.
-- **Don't** fill a tile at rest on a black blade; only the Call blade's tile is filled.
-- **Don't** add a second load animation or motion that is not a reply to hover, focus or press.
+- **Don't** add shadows, gradients or cards.
+- **Don't** add a second family or an italic.
+- **Don't** put a placeholder where a photo would go.
+- **Don't** add a label above a heading.
+- **Don't** add motion that is not a reply to the visitor.
+- **Don't** use red for anything that is not pressed.

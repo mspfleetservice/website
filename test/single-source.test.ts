@@ -1,18 +1,22 @@
 /**
- * Every business fact lives in src/data/business.ts. No other file under
- * src/ or public/ may spell out the phone number, the email or the street,
- * and no file there says anything about opening hours. The site's address is
- * written in astro.config.mjs only; under src/ and public/ the domain name
- * appears only inside the email address.
+ * Every business fact lives in src/data/business.ts, and the words for the
+ * open days live in src/lib/hours.ts. No other file under src/ or public/
+ * may spell them out. A make's name is written only in the data file; its id,
+ * a lowercase slug, names the logo file and the CSS class. The site's address
+ * is written in astro.config.mjs only; under src/ and public/ the domain name
+ * appears only inside the email address. public/ and src/assets/ hold only
+ * the files the site ships, and the two switches are off in this build.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { business } from '../src/data/business';
+import { options } from '../src/data/options';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const source = 'src/data/business.ts';
+const data = 'src/data/business.ts';
+const hoursLib = 'src/lib/hours.ts';
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -21,32 +25,183 @@ function files(dir: string): string[] {
   });
 }
 
-const literals: [string, RegExp][] = [
-  ['phone digits', /651\D{0,2}384\D?0011/],
-  ['email', /service@mspfleetservice/i],
-  ['street', /7837|12th\s+Ave/i],
+const openingTimes = /\b0?6:00\b|\b21:00\b|\b9:00\b|\b[69]\s?(AM|PM)\b/i;
+const dayNames = /\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i;
+const afterHours = /after[- ]hours|drop-?off/i;
+const daysInWords = /seven days|\bdaily\b|every day|any day|7 days|a week\b/i;
+
+/**
+ * The make names as the page shows them. Case-sensitive, so an id (a
+ * lowercase slug such as "mercedes-benz") is never a name: the logo file
+ * names, the glob path and the CSS classes may carry the ids.
+ */
+const makeNames = /\b(Ford|Chevrolet|Chevy|Cadillac|Mercedes|Benz|Dodge|Ram|GMC|Volvo)\b/;
+
+/** Each fact, the pattern that finds it, and the one file that may hold it. */
+const facts: [string, RegExp, string][] = [
+  ['name and legal name', /MSP Fleet Service|\bLLC\b/, data],
+  ['phone digits', /651\D{0,2}384\D?0011/, data],
+  ['email', /service@mspfleetservice/i, data],
+  ['street', /7837|12th\s+Ave/i, data],
+  ['city, ZIP code and state name', /Bloomington|55425|Minnesota/, data],
+  ['specialty', /limousines|shuttle vans|light-duty/i, data],
+  ['area', /Minneapolis|Saint[\s ]Paul|St\.?\s?Paul|Twin Cities/i, data],
+  ['make names', makeNames, data],
+  ['service names and the headline', /\bmaintenance\b|\bdiagnostics?\b/i, data],
+  // Case-sensitive: the general words "repair" and "repairs" in comments are allowed.
+  ['service name Repairs', /\bRepairs\b/, data],
+  ['service lines', /upkeep|worn or broken|the cause/i, data],
+  ['steps', /estimate|invoice|digitally|do the work/i, data],
+  ['lede', /from our shop/i, data],
+  ['trademark notice', /trademarks of their owners|not affiliated/i, data],
+  ['opening times', openingTimes, data],
+  ['day names', dayNames, data],
+  ['after-hours drop-off', afterHours, data],
+  ['open days in words', daysInWords, hoursLib],
 ];
 
 const everyFile = [...files(join(root, 'src')), ...files(join(root, 'public'))].map((path) => relative(root, path));
+const read = (path: string): string => readFileSync(join(root, path), 'utf8');
 
-describe('single source (AC2)', () => {
-  const checked = everyFile.filter((path) => path !== source);
-
+describe('single source (AC3)', () => {
   it('checks the other files', () => {
-    expect(checked.length).toBeGreaterThan(0);
+    expect(everyFile.filter((path) => path !== data && path !== hoursLib).length).toBeGreaterThan(0);
   });
 
-  for (const [fact, pattern] of literals) {
-    it(`keeps the ${fact} in ${source} only`, () => {
-      const offenders = checked.filter((path) => pattern.test(readFileSync(join(root, path), 'utf8')));
+  for (const [fact, pattern, home] of facts) {
+    it(`keeps the ${fact} in ${home} only`, () => {
+      const offenders = everyFile.filter((path) => path !== home && pattern.test(read(path)));
       expect(offenders).toEqual([]);
-      expect(readFileSync(join(root, source), 'utf8')).toMatch(pattern);
+      expect(read(home)).toMatch(pattern);
     });
   }
 
-  it('holds the five items the page shows, and the legal name it does not', () => {
-    expect(Object.keys(business)).toEqual(['name', 'legalName', 'serves', 'description', 'phone', 'email', 'address']);
+  it('holds the facts in a fixed order, and the address and hours in theirs', () => {
+    expect(Object.keys(business)).toEqual([
+      'name',
+      'legalName',
+      'headline',
+      'description',
+      'lede',
+      'specialty',
+      'area',
+      'vehicles',
+      'makes',
+      'services',
+      'steps',
+      'hours',
+      'phone',
+      'email',
+      'address',
+      'trademarkNotice',
+    ]);
     expect(Object.keys(business.address)).toEqual(['street', 'locality', 'region', 'regionName', 'postalCode', 'country']);
+    expect(Object.keys(business.hours)).toEqual(['days', 'opens', 'closes', 'afterHours']);
+  });
+
+  it('holds the specialty and the vehicle classes the owner gave', () => {
+    expect(business.specialty).toBe('limousines, shuttle vans and light-duty delivery vehicles');
+    expect(business.vehicles).toEqual([
+      { id: 'limousine', name: 'Limousines' },
+      { id: 'shuttle-van', name: 'Shuttle vans' },
+      { id: 'delivery-vehicle', name: 'Light-duty delivery vehicles' },
+    ]);
+  });
+
+  it('holds the eight makes in order, each id the name in lowercase with spaces as hyphens', () => {
+    expect(business.makes.map(({ id }) => id)).toEqual(['ford', 'chevrolet', 'cadillac', 'mercedes-benz', 'dodge', 'ram', 'gmc', 'volvo']);
+    expect(business.makes.map(({ name }) => name)).toEqual(['Ford', 'Chevrolet', 'Cadillac', 'Mercedes-Benz', 'Dodge', 'Ram', 'GMC', 'Volvo']);
+    for (const { id, name } of business.makes) expect(id, name).toBe(name.toLowerCase().replace(/\s+/g, '-'));
+  });
+
+  it('holds the three services with their lines and icons, and the four steps', () => {
+    expect(business.services).toEqual([
+      { name: 'Maintenance', line: 'Regular upkeep for the vehicles in your fleet.', icon: 'drop' },
+      { name: 'Repairs', line: 'Fixing what is worn or broken.', icon: 'wrench' },
+      { name: 'Diagnostics', line: 'Finding the cause when something is wrong.', icon: 'gauge' },
+    ]);
+    expect(business.steps).toEqual([
+      'We send you an estimate by phone, text or email.',
+      'You approve the estimate.',
+      'We do the work.',
+      'We send the invoice digitally.',
+    ]);
+  });
+
+  it('never restates the hours outside business.hours', () => {
+    const strings = (value: unknown): string[] => {
+      if (typeof value === 'string') return [value];
+      if (value && typeof value === 'object') return Object.values(value).flatMap(strings);
+      return [];
+    };
+    const { hours, ...rest } = business;
+    expect(hours.days.length).toBeGreaterThan(0);
+    const texts = strings(rest);
+    expect(texts.length).toBeGreaterThan(0);
+    for (const pattern of [openingTimes, dayNames, daysInWords, afterHours]) {
+      expect(texts.filter((text) => pattern.test(text)), String(pattern)).toEqual([]);
+    }
+  });
+});
+
+describe('make names and logo files (AC3, AC40)', () => {
+  const makesDir = 'src/assets/makes';
+  const logo = (id: string): string => join(makesDir, `${id}.svg`);
+  const size = (path: string): number => statSync(join(root, path)).size;
+
+  it('holds exactly one logo file per make, named by its id', () => {
+    expect(readdirSync(join(root, makesDir)).sort()).toEqual(business.makes.map(({ id }) => `${id}.svg`).sort());
+  });
+
+  it('carries no make name in any letter case inside a logo file', () => {
+    const anyCase = new RegExp(makeNames.source, 'i');
+    for (const { id } of business.makes) expect(read(logo(id)), id).not.toMatch(anyCase);
+  });
+
+  it('carries no script, style, foreign object, embedded image or outside reference in a logo file', () => {
+    for (const { id } of business.makes) {
+      const svg = read(logo(id));
+      expect(svg, id).not.toMatch(/<script|<style|<foreignObject|<image/i);
+      const hrefs = [...svg.matchAll(/\bhref\s*=\s*["']([^"']*)["']/gi)].map((match) => match[1]!);
+      for (const href of hrefs) expect(href, `${id} ${href}`).toMatch(/^#/);
+    }
+  });
+
+  it('keeps every logo within its size limit, and the eight within 180,000 bytes', () => {
+    for (const { id } of business.makes) {
+      const bytes = size(logo(id));
+      expect(bytes, id).toBeLessThanOrEqual(112_000);
+      if (id === 'chevrolet') expect(bytes, id).toBeLessThanOrEqual(34_000);
+      else if (id !== 'gmc') expect(bytes, id).toBeLessThanOrEqual(11_000);
+    }
+    const total = business.makes.reduce((sum, { id }) => sum + size(logo(id)), 0);
+    expect(total).toBeLessThanOrEqual(180_000);
+  });
+});
+
+describe('shipped files', () => {
+  it('keeps public/ to the favicon and robots.txt', () => {
+    expect(everyFile.filter((path) => path.startsWith('public')).sort()).toEqual([join('public', 'favicon.svg'), join('public', 'robots.txt')]);
+  });
+
+  it('keeps src/assets/ to the logos and the photos src/data/options.ts imports', () => {
+    const imported = [...read('src/data/options.ts').matchAll(/from '\.\.\/assets\/photos\/([^']+)'/g)].map((match) => match[1]!);
+    expect(readdirSync(join(root, 'src/assets')).filter((name) => name !== 'makes' && name !== 'photos')).toEqual([]);
+    const photosDir = join(root, 'src/assets/photos');
+    const photos = existsSync(photosDir) ? readdirSync(photosDir) : [];
+    expect(photos.sort()).toEqual(imported.sort());
+  });
+
+  it('has no photo folder in this build', () => {
+    expect(existsSync(join(root, 'src/assets/photos'))).toBe(false);
+  });
+});
+
+describe("this build's switches", () => {
+  it('leaves the customer login and both photos off', () => {
+    expect(options.customerLoginPath).toBeNull();
+    expect(options.photos.opening).toBeNull();
+    expect(options.photos.location).toBeNull();
   });
 });
 
@@ -61,20 +216,7 @@ describe('the domain', () => {
   });
 
   it('appears in no file under src/ or public/, except inside the email address', () => {
-    const offenders = everyFile.filter((path) => domain.test(readFileSync(join(root, path), 'utf8')));
+    const offenders = everyFile.filter((path) => domain.test(read(path)));
     expect(offenders).toEqual([]);
-  });
-});
-
-describe('no opening hours in the source (AC4)', () => {
-  const hoursWording = /\bhours?\b|opening|open now|\b24\s*\/\s*7\b|\b24 hours\b|\b7 days\b|day and night|clock|time ?zone|DateTimeFormat|sizer/i;
-
-  it('leaves no file under src/ or public/ that speaks of hours, a clock or the time', () => {
-    const offenders = everyFile.filter((path) => hoursWording.test(readFileSync(join(root, path), 'utf8')));
-    expect(offenders).toEqual([]);
-  });
-
-  it('has no clock module or clock script', () => {
-    expect(everyFile.filter((path) => /clock/i.test(path))).toEqual([]);
   });
 });

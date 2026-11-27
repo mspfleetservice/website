@@ -2,6 +2,7 @@
   "root": true,
   "extends": ["html-validate:recommended"],
   "rules": {
-    "tel-non-breaking": ["error", { "ignoreClasses": ["row-call"] }]
+    "tel-non-breaking": ["error", { "ignoreClasses": ["tel"] }],
+    "no-redundant-role": ["error", { "exclude": ["list"] }]
   }
 }

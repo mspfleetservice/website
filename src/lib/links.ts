@@ -1,6 +1,7 @@
 /**
- * The three contact links. Each one does its job in one tap: the phone
- * number calls, the address opens directions, the email opens a message.
+ * The three contact links and the one site link. Each contact link does its
+ * job in one tap: the phone number calls, the address opens directions, the
+ * email opens a message. The site link leads to a page of this site.
  */
 
 /** E.164: a plus sign, then up to 15 digits with no leading zero. */
@@ -45,4 +46,19 @@ export function mailtoHref(address: string): string {
 export function directionsHref(destination: string): string {
   const query = new URLSearchParams({ api: '1', destination });
   return `https://www.google.com/maps/dir/?${query.toString()}`;
+}
+
+/** A path on this site: one leading slash, not two, and no white space. */
+const SITE_PATH = /^\/(?!\/)\S*$/;
+
+/**
+ * A link to a page on this site, such as "/portal/". A full URL, a
+ * protocol-relative "//host" or a relative path is refused, so a configured
+ * link can only lead to a page of the same site.
+ */
+export function sitePathHref(path: string): string {
+  if (!SITE_PATH.test(path)) {
+    throw new Error(`Not a site path: ${path}`);
+  }
+  return path;
 }

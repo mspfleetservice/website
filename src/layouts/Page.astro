@@ -1,0 +1,51 @@
+---
+/**
+ * The document shell of every page: the head, the skip link, the header, the
+ * page's main content, the footer and the menu script. The one inline classic
+ * script swaps the no-js class for js before the first paint, so the phone
+ * menu never shows open while the page loads (the GOV.UK page template sets
+ * its js-enabled class the same way:
+ * https://design-system.service.gov.uk/styles/page-template/). The font
+ * preload names the same file as the stylesheet's @font-face, so both share
+ * one hashed URL.
+ */
+import '../styles/site.css';
+import archivo from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+  canonical?: string;
+  /** The structured data as JSON text (jsonLdText in src/lib/structuredData.ts). */
+  jsonLd?: string;
+  /** '' on the home page, so the menu links are "#vehicles"; '/' elsewhere, so they are "/#vehicles". */
+  linkBase: '' | '/';
+}
+const { title, description, canonical, jsonLd, linkBase } = Astro.props;
+---
+<!DOCTYPE html>
+<html lang="en-US" class="no-js">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+    {canonical && <link rel="canonical" href={canonical} />}
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
+    <script is:inline>document.documentElement.classList.replace('no-js', 'js');</script>
+    {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <Header linkBase={linkBase} />
+    <main id="main"><slot /></main>
+    <Footer linkBase={linkBase} />
+    <script>
+      import '../scripts/menu';
+    </script>
+  </body>
+</html>

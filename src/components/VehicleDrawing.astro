@@ -1,0 +1,45 @@
+---
+/**
+ * The line drawing of one vehicle class, chosen by its id in
+ * src/data/business.ts. The three share one scale and one ground line, so
+ * they stand side by side on the bays' rule. The class name under each
+ * drawing says what it shows, so the drawing is hidden from assistive
+ * technology.
+ */
+import type { VehicleId } from '../data/business';
+
+interface Props {
+  id: VehicleId;
+}
+const { id } = Astro.props;
+---
+<svg class="vehicle" viewBox="0 16 300 135" aria-hidden="true">
+  {id === 'limousine' && (
+    <Fragment>
+      <path d="M8 140 6 127Q6 112 16 110L44 108Q54 107 60 100L69 92Q72 90 76 90H206Q212 90 216 93L236 107 278 112Q292 114 293 124L294 134Q294 140 288 140H267A17 17 0 0 0 233 140H69A17 17 0 0 0 35 140Z" />
+      <path d="M70 104 77 96H98V104ZM104 96H142V104H104ZM148 96H186V104H148ZM192 96H210L222 104H192Z" />
+      <path d="M14 118H284M7 124H13M285 120H292" />
+      <circle cx="52" cy="137" r="13" /><circle cx="52" cy="137" r="5" />
+      <circle cx="250" cy="137" r="13" /><circle cx="250" cy="137" r="5" />
+    </Fragment>
+  )}
+  {id === 'shuttle-van' && (
+    <Fragment>
+      <path d="M28 140V48Q28 40 36 40H214Q222 40 226 46L250 92 266 100Q274 104 274 112V134Q274 140 268 140H250A18 18 0 0 0 214 140H104A18 18 0 0 0 68 140Z" />
+      <path d="M40 54H74V82H40ZM82 54H116V82H82ZM124 54H158V82H124ZM166 54H196V82H166ZM204 54H221L235 82H204Z" />
+      <path d="M162 48V130M200 48V130M28 96H252M266 110H273M258 128H274" />
+      <circle cx="86" cy="136" r="14" /><circle cx="86" cy="136" r="5.5" />
+      <circle cx="232" cy="136" r="14" /><circle cx="232" cy="136" r="5.5" />
+    </Fragment>
+  )}
+  {id === 'delivery-vehicle' && (
+    <Fragment>
+      <path d="M8 22H200V118H8Z" />
+      <path d="M8 108H200M12 125H50M90 125H206" />
+      <path d="M206 136V66Q206 58 214 58H236Q242 58 246 63L266 92 284 98Q292 101 292 110V130Q292 136 286 136H277A19 19 0 0 0 239 136Z" />
+      <path d="M214 66H238L254 90H214ZM216 100H226M284 108H291" />
+      <circle cx="70" cy="135" r="15" /><circle cx="70" cy="135" r="10" /><circle cx="70" cy="135" r="4" />
+      <circle cx="258" cy="135" r="15" /><circle cx="258" cy="135" r="6" />
+    </Fragment>
+  )}
+</svg>

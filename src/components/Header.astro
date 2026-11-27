@@ -1,0 +1,46 @@
+---
+/**
+ * The sticky black header: the name, the Main navigation and the header Call.
+ * The navigation holds the menu button and the panel it controls, as in the
+ * WAI-ARIA APG disclosure navigation example
+ * (https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/examples/disclosure-navigation/),
+ * so the landmark is there at every width. From 70rem the panel is an inline
+ * row and the button is hidden; src/scripts/menu.ts opens and closes it below.
+ * The customer login link renders only when options.customerLoginPath is set.
+ */
+import { business } from '../data/business';
+import { options } from '../data/options';
+import { sections } from '../data/sections';
+import { sitePathHref, telHref } from '../lib/links';
+import Icon from './Icon.astro';
+
+interface Props {
+  /** '' on the home page, so the menu links are "#vehicles"; '/' elsewhere, so they are "/#vehicles". */
+  linkBase: '' | '/';
+}
+const { linkBase } = Astro.props;
+const loginHref = options.customerLoginPath && sitePathHref(options.customerLoginPath);
+---
+<header class="site-header" data-band="dark">
+  <div class="header-bar wrap">
+    <a class="brand" href="/">{business.name}</a>
+    <nav class="site-nav" aria-label="Main">
+      <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-menu">
+        <Icon name="menu" class="icon-menu" /><Icon name="close" class="icon-close" />
+        <span class="menu-label">Menu</span>
+      </button>
+      <div class="site-menu" id="site-menu">
+        <ul class="menu-list">
+          {sections.map(({ id, label }) => <li><a href={`${linkBase}#${id}`}>{label}</a></li>)}
+        </ul>
+        {loginHref && (
+          <a class="login-link" href={loginHref}><Icon name="person" />Customer login</a>
+        )}
+      </div>
+    </nav>
+    <a class="button button-red header-call tel" href={telHref(business.phone.e164)}>
+      <Icon name="phone" />
+      <span>Call<span class="header-call-number"> {business.phone.display}</span></span>
+    </a>
+  </div>
+</header>

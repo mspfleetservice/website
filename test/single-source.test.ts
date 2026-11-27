@@ -1,8 +1,9 @@
 /**
  * Every business fact lives in src/data/business.ts. No other file under
  * src/ or public/ may spell out the phone number, the email or the street,
- * and no file there says anything about opening hours. The domain is written
- * in astro.config.mjs only.
+ * and no file there says anything about opening hours. The site's address is
+ * written in astro.config.mjs only; under src/ and public/ the domain name
+ * appears only inside the email address.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -22,7 +23,7 @@ function files(dir: string): string[] {
 
 const literals: [string, RegExp][] = [
   ['phone digits', /651\D{0,2}384\D?0011/],
-  ['email', /mspfleetservice@/i],
+  ['email', /service@mspfleetservice/i],
   ['street', /7837|12th\s+Ave/i],
 ];
 
@@ -50,13 +51,16 @@ describe('single source (AC2)', () => {
 });
 
 describe('the domain', () => {
-  const domain = /mspfleetservices?\.com/i;
+  // The email address is at the same domain, so a domain that follows "@" is
+  // the email, which the rule above keeps in the data file. Any other use is
+  // the site's address, which only astro.config.mjs may write.
+  const domain = /(?<!@)mspfleetservices?\.com/i;
 
   it('is written in astro.config.mjs', () => {
     expect(readFileSync(join(root, 'astro.config.mjs'), 'utf8')).toMatch(/site: 'https:\/\/mspfleetservice\.com'/);
   });
 
-  it('appears in no file under src/ or public/', () => {
+  it('appears in no file under src/ or public/, except inside the email address', () => {
     const offenders = everyFile.filter((path) => domain.test(readFileSync(join(root, path), 'utf8')));
     expect(offenders).toEqual([]);
   });

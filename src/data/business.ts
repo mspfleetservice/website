@@ -29,7 +29,7 @@ export const business = {
     /** The form the page shows. */
     display: '(651) 384-0011',
   },
-  email: 'mspfleetservice@gmail.com',
+  email: 'service@mspfleetservice.com',
   address,
 } as const;
 

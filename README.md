@@ -46,7 +46,7 @@ The legal name is kept in the data file, and the page does not show it.
 
 - **Head.** The title ("MSP Fleet Service | Vehicle repair in Bloomington, MN"), the meta description, a canonical link to `https://mspfleetservice.com/`, `theme-color` `#0A0A0A`, the favicon, preloads for both font files, and JSON-LD of type `AutoRepair`, following [Google's LocalBusiness documentation](https://developers.google.com/search/docs/appearance/structured-data/local-business). The JSON-LD carries what the page shows, the name, description, phone in E.164 form, email and postal address, and the page's `url`, the same address as the canonical link. Both are built from `site` in `astro.config.mjs`. There is no Open Graph image, and no `geo` or `image` in the JSON-LD.
 - **Header.** The `h1` with the name, and the description.
-- **Main.** Three rows in this order: Call, address, email. They are the three links, in one `address` element, and the page's only tab stops. Each link's accessible name is its full purpose: "Call (651) 384-0011", "Directions to 7837 12th Ave S, Bloomington, MN 55425" and "Email mspfleetservice@gmail.com". Visually hidden words supply the "Directions to" and "Email" prefixes. Pictograms and arrows are `aria-hidden`.
+- **Main.** Three rows in this order: Call, address, email. They are the three links, in one `address` element, and the page's only tab stops. Each link's accessible name is its full purpose: "Call (651) 384-0011", "Directions to 7837 12th Ave S, Bloomington, MN 55425" and "Email service@mspfleetservice.com". Visually hidden words supply the "Directions to" and "Email" prefixes. Pictograms and arrows are `aria-hidden`.
 - **Links.** The phone is a global `tel:` URI (RFC 3966). The email is a `mailto:` URI with the characters RFC 6068 reserves percent-encoded. Directions open the Google Maps URL `https://www.google.com/maps/dir/?api=1&destination=...` with the address URL-encoded.
 
 ## Deployment
@@ -55,7 +55,7 @@ The site is published with GitHub Pages from the public repository `mspfleetserv
 
 The custom domain is set in the repository's Pages settings. The project has no `CNAME` file, because GitHub ignores one for a site published by a custom GitHub Actions workflow ([GitHub's custom domain documentation](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)). The repository is named `<account>.github.io`, so the site sits at the root path and Astro needs no `base`.
 
-The site's source writes the domain once, as `site` in `astro.config.mjs`. The canonical link and the JSON-LD `url` are built from it. `test/page.test.ts` checks both against it, and `test/single-source.test.ts` fails if the domain appears anywhere under `src/` or `public/`.
+The site's source writes the domain once, as `site` in `astro.config.mjs`. The canonical link and the JSON-LD `url` are built from it. `test/page.test.ts` checks both against it, and `test/single-source.test.ts` fails if the site's address appears anywhere under `src/` or `public/`. The email address is at the same domain, so the domain name appears there once more, inside the email in `src/data/business.ts`.
 
 ## Design
 

@@ -74,7 +74,7 @@ describe('content (AC1)', () => {
         'Repair for shuttle vans and other vehicles.',
         'Call (651) 384-0011',
         '7837 12th Ave S, Bloomington, MN 55425',
-        'mspfleetservice@gmail.com',
+        'service@mspfleetservice.com',
       ].join(' '),
     );
   });
@@ -110,7 +110,7 @@ describe('links (AC3, AC7)', () => {
     expect(links.map((link) => attribute(link, 'href'))).toEqual([
       'tel:+16513840011',
       'https://www.google.com/maps/dir/?api=1&destination=7837+12th+Ave+S%2C+Bloomington%2C+MN+55425',
-      'mailto:mspfleetservice@gmail.com',
+      'mailto:service@mspfleetservice.com',
     ]);
     expect(all('address')).toHaveLength(1);
     expect(all('address a')).toHaveLength(3);
@@ -121,7 +121,7 @@ describe('links (AC3, AC7)', () => {
     expect(names).toEqual([
       'Call (651) 384-0011',
       'Directions to 7837 12th Ave S, Bloomington, MN 55425',
-      'Email mspfleetservice@gmail.com',
+      'Email service@mspfleetservice.com',
     ]);
     all('a').forEach((link, index) => {
       expect(names[index]).toContain(squash(textOf(link, true)));

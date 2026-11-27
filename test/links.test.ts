@@ -17,7 +17,7 @@ describe('telHref', () => {
 
 describe('mailtoHref', () => {
   it('writes the business email as a mailto: URI (RFC 6068)', () => {
-    expect(mailtoHref(business.email)).toBe('mailto:mspfleetservice@gmail.com');
+    expect(mailtoHref(business.email)).toBe('mailto:service@mspfleetservice.com');
   });
 
   it('percent-encodes characters an addr-spec may not carry unencoded', () => {

@@ -24,7 +24,7 @@ describe('autoRepairJsonLd', () => {
 
   it('gives the telephone in E.164 form and the email', () => {
     expect(data['telephone']).toBe('+16513840011');
-    expect(data['email']).toBe('mspfleetservice@gmail.com');
+    expect(data['email']).toBe('service@mspfleetservice.com');
   });
 
   it('carries the url it is given', () => {

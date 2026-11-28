@@ -126,6 +126,16 @@ jobs:
       - name: Test in the browsers
         run: pnpm test:e2e
 
+      # What Playwright kept of a failed run, for whoever reads the failure.
+      - name: Upload the results of a failed browser run
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
       # Amplify takes the contents of the build output zipped, not its folder
       # (https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html).
       - name: Zip the two sites

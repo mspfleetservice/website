@@ -262,7 +262,11 @@
   line-height: 1.4;
 }
 /* A field that takes focus, as the first field in error does, scrolls into view with its label and message below the sticky header. */
-.field input { scroll-margin-top: 6rem; }
+.field input {
+  scroll-margin-top: 6rem;
+  /* Room under a field that is scrolled up from below, so it does not sit on the window's lower edge, where a phone's browser bar may cover it. */
+  scroll-margin-bottom: 3rem;
+}
 .field input:not([type="file"]) {
   -webkit-appearance: none;
   appearance: none;

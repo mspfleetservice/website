@@ -1,6 +1,6 @@
 ---
 name: MSP Fleet Service
-description: The website of a fleet repair shop, set on black and white with one red for what you press.
+description: The website and the two apps of a fleet repair shop, set on black and white with one red for what you press.
 colors:
   red: "#C8102E"
   red-press: "#A30D25"
@@ -105,6 +105,22 @@ components:
     backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
     padding: "2.25rem"
+  app-bar:
+    backgroundColor: "{colors.black}"
+    textColor: "{colors.white}"
+    height: "4rem"
+  app-sidebar:
+    backgroundColor: "{colors.black}"
+    textColor: "{colors.white}"
+    width: "16rem"
+  app-rail:
+    backgroundColor: "{colors.black}"
+    textColor: "{colors.white}"
+    width: "4rem"
+  app-drawer:
+    backgroundColor: "{colors.black}"
+    textColor: "{colors.white}"
+    width: "20rem"
 ---
 
 # Design System: MSP Fleet Service
@@ -113,7 +129,9 @@ components:
 
 **Creative North Star: "The Shop Floor"**
 
-A normal website for phones and desks, read from top to bottom in the order a visitor expects: a black header with the name, the menu and a red Call; a black opening with the headline, the lede, the hours and the two actions; white sections for the vehicles with their makes and for the services; one steel band for how a job goes; a white section for the location and hours; and a black footer. Nothing about the layout has to be learned. It is the conventional business website, made with care. The portal pages (the customer's receipts, the shop's customer list and one customer, and the two signed-out pages) keep the same header, footer, type and rules, with one white band between them.
+A normal website for phones and desks, read from top to bottom in the order a visitor expects: a black header with the name, the menu and a red Call; a black opening with the headline, the lede, the hours and the two actions; white sections for the vehicles with their makes and for the services; one steel band for how a job goes; a white section for the location and hours; and a black footer. Nothing about the layout has to be learned. It is the conventional business website, made with care.
+
+The two apps, the customer app with a customer's receipts and the admin app with the shop's customers, are tools rather than pages to read, so they have an application shell of their own instead of the site's header and footer: a black sidebar at the left with the shop's name, the app's entries and, last, Sign out; a rail of icons on a tablet; a drawer behind a "Menu" button on a phone. Beside it each page is one white band. They keep the site's type, tokens, buttons, links, rules and focus rings, so the shop looks the same everywhere.
 
 Its own idea is the heavy rule things stand on, as vehicles stand on a shop floor. The three vehicle drawings stand on one ground rule, the three services sit under one rule, the four steps run on one track, each fact sits under a short rule, and while there is no photo the headline stands on a white rule across the opening. Structure comes from those rules and from hairlines, never from boxes. The system is flat: no shadows, gradients or cards.
 
@@ -124,6 +142,7 @@ Its own idea is the heavy rule things stand on, as vehicles stand on a shop floo
 - Line drawings in one stroke, in the ink of their band.
 - The makes as an open strip of their own logos, with nothing drawn around them.
 - Fluid sizes: every type size is a rem value or a `clamp()` with a rem part, so text grows with browser zoom.
+- In the apps, a black sidebar beside one white band, with the current entry marked by a white rule.
 
 ## Colors
 
@@ -134,20 +153,20 @@ Two grounds, black and white, one cool steel band between them, and one red that
 - **Pressed Red** (`red-press`): the Call buttons on hover and while pressed. White text on it measures 7.95:1.
 
 ### Neutral
-- **Shop Black** (`black`): the header, the opening and the footer; every heavy rule on white and steel; the border and text of the dark outline button, and its fill on hover; the step markers; the line drawings and the service icons; the focus ring on light bands; the browser's theme color. On the portal pages, the input borders, the rules above a notice and the receipt list and under the customer table's head, the rule beside a field in error, and the dialog's border.
+- **Shop Black** (`black`): the header, the opening and the footer; every heavy rule on white and steel; the border and text of the dark outline button, and its fill on hover; the step markers; the line drawings and the service icons; the focus ring on light bands; the browser's theme color. In the apps, the bar, the sidebar, the rail's tooltips and the drawer; on their white band, the input borders, the file button's divider, the rules above a notice and the receipt list and under the customer table's head, the rule beside a field in error, and the dialog's border.
 - **Ink** (`ink`): text on white and on steel, 18.74:1 on white and 16.14:1 on steel. At 99 percent opacity it is the ground of selected text on light bands.
-- **White** (`white`): the white bands and text on black; the headline's rule in the opening; the border of the light outline button, and its fill on hover; the focus ring on dark bands; the ground of the skip link. At 99 percent opacity it is the ground of selected text on dark bands.
+- **White** (`white`): the white bands and text on black; the headline's rule in the opening; the border of the light outline button, and its fill on hover; the focus ring on dark bands; the ground of the skip link; in the apps, the sidebar's text and the 4px rule beside its current entry. At 99 percent opacity it is the ground of selected text on dark bands.
 - **Steel** (`steel`): the How it works band, the one band that is neither black nor white; the ground of the location photo while it loads.
 - **Panel** (`panel`): the open phone menu; the ground of the opening photo while it loads.
 - **Muted on Dark** (`on-dark-muted`): secondary text on black: the lede, the footer's description, headings and notice, and the customer login link. It measures 10.92:1 on black and 9.32:1 on the panel.
-- **Muted on Light** (`on-light-muted`): secondary text on white and steel: the service lines, the fact labels, the after-hours note and the sentence on the 404 page; on the portal pages, the session line, a loading notice, the receipt dates and sizes, field hints, the table's and the details' labels, the help text and the signed-out sentence. It measures 8.48:1 on white and 7.30:1 on steel.
-- **Dark Hairline** (`rule-dark`): hairlines on black: under the header, under each link of the phone menu, under the footer's name and description, above the trademark notice, and before the login link in the wide header; the menu button's border at rest.
-- **Light Hairline** (`rule-light`): hairlines on white: between the vehicle bays, between the services, and where one white section follows another; on the portal pages, under the session line, between receipt rows, table rows and details, and above the help text.
+- **Muted on Light** (`on-light-muted`): secondary text on white and steel: the service lines, the fact labels, the after-hours note and the sentence on the 404 page; on the apps' white band, a loading notice, the receipt dates and sizes, field hints, the table's and the details' labels, the help text and the sentence of the signed-out, no-access and 404 pages. It measures 8.48:1 on white and 7.30:1 on steel.
+- **Dark Hairline** (`rule-dark`): hairlines on black: under the header, under each link of the phone menu, under the footer's name and description, above the trademark notice, and before the login link in the wide header; the menu button's border at rest, and in the apps the border of "Menu" and "Close menu".
+- **Light Hairline** (`rule-light`): hairlines on white: between the vehicle bays, between the services, and where one white section follows another; in the apps, between receipt rows, table rows and details, and above the help text.
 
 ### Named Rules
 **The One Red Rule.** Red fills the Call buttons, underlines the two fact links and rings the focused skip link. Nothing that is not pressed is red: no heading, rule, icon, drawing, ground or text selection. Selected text is the inversion of its band (ink on light bands, white on dark bands, each at 99 percent opacity, because WebKit paints an opaque selection ground translucent). The make logos keep their own colors; they are the makers' marks, shown unaltered.
 
-**The Two Grounds Rule.** Black at the top and at the bottom of the page (the header, the opening, the footer), white between, and one steel band. Never a fourth ground.
+**The Two Grounds Rule.** Black at the top and at the bottom of the page (the header, the opening, the footer), white between, and one steel band. Never a fourth ground. In the apps the black is the sidebar, or the bar and the drawer on a phone, and the white is the one band beside it; the apps use no steel and no panel.
 
 ## Typography
 
@@ -159,14 +178,14 @@ Two grounds, black and white, one cool steel band between them, and one red that
 ### Hierarchy
 The frontmatter records each size at its ceiling; the full value is listed here. `font-stretch` is 106% on display type, the brand and the service names from 30rem wide, and 100 percent below.
 - **Display** (700, `--h1`: `clamp(2.125rem, 1.45rem + 2.6vw, 3.5rem)`, 1.08, -0.01em, 106 percent wide): the opening headline and the 404 headline.
-- **Headline** (700, `--h2`: `clamp(1.75rem, 1.4rem + 1.4vw, 2.625rem)`, 1.08, -0.01em, 106 percent wide): the section headings.
+- **Headline** (700, `--h2`: `clamp(1.75rem, 1.4rem + 1.4vw, 2.625rem)`, 1.08, -0.01em, 106 percent wide): the section headings, and the heading of every app page.
 - **Step number** (700, `--step`: `clamp(1.75rem, 1.45rem + 1.2vw, 2.625rem)`, line height 1, 106 percent wide): the numbers of the four steps.
 - **Footer name** (700, `--footer-name`: `clamp(1.375rem, 1.1rem + 1.1vw, 2rem)`, 1.08, 106 percent wide): the name in the footer.
-- **Title** (`--h3`: `clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem)`): the vehicle names, the "Makes we service" heading and the block headings of the portal pages at 650 (1.2); the service names at 700, 106 percent wide (1.15); the fact values and the receipt titles at 600 (1.3).
-- **Brand** (700, `--brand`: `clamp(1.0625rem, 0.98rem + 0.35vw, 1.3125rem)`, 1.1, -0.005em, 106 percent wide): the name in the header. Below 22.5rem wide it takes the Label size.
+- **Title** (`--h3`: `clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem)`): the vehicle names, the "Makes we service" heading and the block headings of the app pages at 650 (1.2); the service names at 700, 106 percent wide (1.15); the fact values and the receipt titles at 600 (1.3).
+- **Brand** (700, `--brand`: `clamp(1.0625rem, 0.98rem + 0.35vw, 1.3125rem)`, 1.1, -0.005em, 106 percent wide): the name in the header. Below 22.5rem wide it takes the Label size. The apps set the shop's name smaller, in Body at 700.
 - **Body Large** (`--text-large`: `clamp(1.125rem, 1.04rem + 0.35vw, 1.3125rem)`): the lede at 400 in Muted on Dark and the 404 sentence at 400 in Muted on Light (1.55); the step sentences at 600 (1.35); the large buttons and the links of the phone menu at 650.
-- **Body** (400, `--text`: `clamp(1.0625rem, 1rem + 0.2vw, 1.1875rem)`, 1.55): running text: the service lines, the after-hours note, the footer's description and columns; the opening's hours line at 600 (1.4).
-- **Label** (`--text-small`: `1rem`): the buttons at 650 (1.2); the menu links in the wide header at 500; the menu button at 600; the fact labels (1.3) and the footer headings at 700, muted; the field labels at 700 in Ink, and the table's and the details' labels at 700, muted; the field hints at 400, muted.
+- **Body** (400, `--text`: `clamp(1.0625rem, 1rem + 0.2vw, 1.1875rem)`, 1.55): running text: the service lines, the after-hours note, the footer's description and columns; the opening's hours line at 600 (1.4). In the apps: the text of an input (1.4); a notice at 600 and a field's error at 700; the question of a confirmation dialog at 600 (1.45); the shop's name in the bar and atop the sidebar at 700 (1.1), which below 22.5rem takes the Label size in the bar.
+- **Label** (`--text-small`: `1rem`): the buttons at 650 (1.2); the menu links in the wide header at 500; the menu button at 600; the fact labels (1.3) and the footer headings at 700, muted; in the apps, the sidebar's entries at 500 and the current entry at 700 (1.3), the rail's tooltips at 600, the session line at 400, the field labels at 700 in Ink, the table's and the details' labels at 700, muted, the field hints at 400, muted, and the file input's button at 650.
 - **Fine** (400, `--text-fine`: `0.875rem`, 1.55): the trademark notice in the footer.
 
 Every size is `clamp(rem, rem + vw, rem)` or rem, and every `font-size` names one of these ten tokens, so browser zoom grows all text (WCAG 1.4.4; failure F94: https://www.w3.org/WAI/WCAG22/Techniques/failures/F94).
@@ -196,26 +215,36 @@ The content sits in one centered column: the measure (`80rem`, `spacing.measure`
 - **64rem wide:** the services become three plates, the steps four on a track, the opening's text two columns, and the footer four columns; a configured photo moves beside the text.
 - **70rem wide:** the menu sits inline in the header, and the header grows to 4.75rem.
 
+**The apps' breakpoints**, also in rem:
+- **22.5rem wide:** below it the "Menu" button shows its icon only, and the bar's name takes the Label size.
+- **30rem tall:** from it the phone's bar is sticky; below it the bar scrolls with the page.
+- **40rem wide:** below it a phone has the bar and the drawer; from it the sidebar is fixed at the left as a rail, the receipt actions sit at the right of their row, and the details set their labels in a column.
+- **64rem wide:** from it the rail opens into the 16rem sidebar with the words beside the icons.
+
+An app page's content is the measure inside the white band, beside the rail or the sidebar, which takes `4rem` or `16rem` of the width plus the left safe area. Below 40rem the page's scroll padding is the bar's 4rem plus the top safe area plus 1rem; from 40rem nothing sits above the content, and it is 1rem.
+
 **The two photo slots.** Each slot exists only when a photo is configured; this build has none.
 - **Opening, no photo (shipped):** a masthead on black. The headline stands on a 4px white rule that spans the content width. Below 64rem one column follows it: the lede, the hours, the buttons. From 64rem the text is a grid of `minmax(0, 1fr) auto` with a column gap of `clamp(2rem, 4vw, 4.5rem)`: the headline spans both columns on one line, the lede and the hours take the left column under the rule, and the two buttons take the right column, top-aligned with the lede.
 - **Opening, with a photo:** the headline has no rule. Below 64rem the photo follows the text at full width, 4:3 below 40rem and 16:9 from 40rem. From 64rem the band has four columns (`1fr`, seven twelfths of the content width, five twelfths of it, `1fr`): the text sits in the second, vertically centered, and the photo fills the third and the fourth to the right edge, as tall as the band and at least 28rem.
-- **Location, no photo (shipped):** the four facts span the measure, one column below 40rem and two by two from 40rem, so they read as a spec sheet.
+- **Location, no photo (shipped):** the four facts span the measure, one column below 40rem and two by two from 40rem, so they read as a data sheet.
 - **Location, with a photo:** below 64rem the photo follows the facts at the content width, 4:3, then 16:9 from 40rem. From 64rem the facts and the photo share `minmax(0, 7fr) minmax(0, 5fr)` with the heading across both, and the photo stretches to the facts' height, at least 20rem.
 - **The photo box:** the layout sizes the box (a ratio, or the height of the text beside it); the image inside it is absolutely positioned and covers it (`object-fit: cover`, centered), so a photo never sets its band's height. While it loads, the box shows the Panel (opening) or Steel (location).
 
 ## Elevation & Depth
 
-Flat. There are no shadows, gradients, glows or raised surfaces; depth is a ground or a rule. Three things are layered. The header is sticky from 30rem tall, and the page scrolls under it. The open phone menu drops from the header over the page, and the rest of the page dims to 60 percent black; the dim belongs to the header, so a tap on it closes the menu and reaches nothing under it. A confirmation dialog on a portal page opens over the same 60 percent dim, as a modal `dialog`.
+Flat. There are no shadows, gradients, glows or raised surfaces; depth is a ground or a rule. On the site two things are layered. The header is sticky from 30rem tall, and the page scrolls under it. The open phone menu drops from the header over the page, and the rest of the page dims to 60 percent black; the dim belongs to the header, so a tap on it closes the menu and reaches nothing under it.
+
+In the apps: the phone's bar is sticky from 30rem tall, as the site's header; from 40rem the rail or the sidebar is fixed at the left, and the page scrolls beside it; a rail's tooltip lies over the content next to its entry; the drawer slides over the page from the left, and a confirmation dialog opens over it, each a modal `dialog` over the same 60 percent dim.
 
 ### Named Rules
-**The Flat Floor Rule.** Things stand on rules and grounds, not in boxes, and nothing casts a shadow. The sticky header, the open menu and a confirmation dialog are the only layers; the dialog is the one box, square, with a 2px black border and no shadow.
+**The Flat Floor Rule.** Things stand on rules and grounds, not in boxes, and nothing casts a shadow. The sticky header and the open menu of the site, and the bar, the fixed sidebar, the tooltips, the drawer and a confirmation dialog of the apps are the only layers; the dialog is the one box, square, with a 2px black border and no shadow.
 
 ## Shapes
 
-- **Corners:** 3px on controls only, the buttons, the menu button and the inputs (`rounded.control`). Everything else is square, the confirmation dialog too.
-- **Rules:** 4px black for the vehicles' ground and above the services, beside a field in error, and 4px white under the headline when there is no photo; 3px black for the step track, above each fact, above a notice and the receipt list, and under the customer table's head; 1px hairlines everywhere else. The step markers are 15px black squares set on the track.
+- **Corners:** 3px on controls only, the buttons, the menu button and the inputs (`rounded.control`). Everything else is square, the confirmation dialog, the drawer, the sidebar's entries and the tooltips too.
+- **Rules:** 4px black for the vehicles' ground and above the services, beside a field in error, and 4px white under the headline when there is no photo and beside the apps' current entry; 3px black for the step track, above each fact, above a notice and the receipt list, and under the customer table's head; 1px hairlines everywhere else. The step markers are 15px black squares set on the track.
 - **Line drawings:** the three vehicles are side views facing right, drawn to one scale on one ground line, in black with a 2.25 stroke that does not scale with the drawing (`vector-effect: non-scaling-stroke`), round joins and caps, and no fill.
-- **Icons:** the interface icons (phone, pin, clock, person, menu, close) sit on a 24-unit grid with a 2-unit square stroke in `currentColor`, sized 1.25em beside their words. The three service icons (a drop, a wrench, a gauge) sit on the same grid with a 1.6-unit round stroke in black, 2.5rem square. Every drawing and icon is hidden from assistive technology; the words beside it say the same.
+- **Icons:** the interface icons sit on a 24-unit grid with a 2-unit square stroke in `currentColor`, sized 1.25em beside their words (`src/components/Icon.astro`). Phone, pin, clock, person, menu and close are the site's own drawings. Receipt, users and log-out, the apps' Receipts, Customers and Sign out, are the path data of the [Lucide](https://lucide.dev/icons/) icons of those names, drawn with the same stroke; Lucide is under the ISC License and its log-out derives from Feather, under the MIT License, and both notices are kept in the component. The three service icons (a drop, a wrench, a gauge) sit on the same grid with a 1.6-unit round stroke in black, 2.5rem square. Every drawing and icon is hidden from assistive technology; the words beside it say the same.
 
 ## Components
 
@@ -284,32 +313,51 @@ One white band under the same header: the headline "Page not found" in Display, 
 ### Skip link
 "Skip to main content", the first thing on every page, off screen until it has focus; then it shows at the top, at the content's left edge over the name, white with black text, ringed in red 3px wide and 2px outside.
 
-### Portal
-The private pages under `/portal/`, `/admin/` and `/signed-out/` (`src/layouts/PrivatePage.astro`, `src/styles/portal.css`). Each is one white band under the home page's header and over its footer, named by its heading in Headline (the section titles' size and weight, 106 percent wide), with the content in the measure. They carry `noindex`. A script fills them; without one, a portal page shows its heading and a notice that the page needs JavaScript, and the customer's page keeps its help text.
-- **Session line:** the first line of the band on a signed-in page: "Signed in as …" in Body and Muted on Light, and a dark outline Sign out button at the right edge (under the sentence when the row has no room), over a Light Hairline.
-- **Notices:** a status region and an alert region sit empty under the heading from the start, so a screen reader announces what fills them. Loading text is plain Body in Muted on Light. A success, a failure and the JavaScript notice stand on a 3px black rule in Body at 600, at most 48rem wide; red is never used for them. "Try again" follows a failed load as a dark outline button.
-- **Receipt rows:** under a 3px black rule, one row per receipt with a Light Hairline under it: the title in Title at 600 and the date and size under it in Muted on Light; the actions (Open and Download as text links, or Open and a dark outline Delete for the shop) follow below 40rem and sit at the right of the row from 40rem. The receipt list and its text are at most 48rem wide. Under the customer's receipts, the help text (the shop's phone as a text link, and how to reset a password) sits in Muted on Light over a Light Hairline: the last receipt's when there are receipts, its own when there are none.
-- **Customer table:** the column labels in Label at 700, Muted on Light, over a 3px black rule; rows separated by Light Hairlines; Open, a text link, in the last column, aligned to the end. On a narrow screen the table is the one part that scrolls sideways, inside its own box; the page never does (WCAG 1.4.10).
-- **Details:** one customer's company, contact, email, phone and login as label and value pairs between Light Hairlines, the label in Label at 700, Muted on Light, above its value below 40rem and in a 9rem column beside it from 40rem. A long value, such as an email address, breaks inside its column rather than widen the page. The login actions follow in a row of dark outline buttons.
-- **Fields:** each field is a visible label in Label at 700 and Ink, an optional hint in Label at 400 and Muted on Light, the error message, then the input. An input is 2.75rem tall and as wide as its form, which is at most 48rem wide like the details and the receipt list, white with a 2px black border and 3px corners, Body text in Ink, and the black focus ring 3px outside (a date input shows it while any of its parts has focus). The file input's own button is set like a dark outline button inside the input's border. An optional field says "(optional)" in its label; no field carries a character limit. A field in error stands on a 4px black rule at its start, its message in Body at 700 in Ink; the first field in error takes focus, and a field that takes focus scrolls into view with its label and message below the sticky header, or 3rem clear of the window's lower edge when it comes from below. The form's button follows 2rem below the last field.
-- **Confirmation dialog:** a modal `dialog` at most 32rem wide, white, a 2px black border, square, no shadow, over the 60 percent dim: the question in Body at 600, then the action and Cancel as dark outline buttons. Focus starts on Cancel; Escape closes it.
-- **Signed-out pages:** the heading, one sentence in Muted on Light on the page for a login that is turned off, and the two sign-in links as text links, one under the other.
-- **Buttons:** the dark outline button of the public page. While its request runs a button is disabled and keeps its rest look, with a progress cursor. A long label wraps inside a 320px column instead of overflowing it.
+### Apps
+The pages of the customer app and the admin app (`src/layouts/AppPage.astro`, and `src/styles/app.css`, which loads after `site.css`). They have none of the site's header, menu, Call button or footer, and carry `noindex`. `app.css` adds no color, shadow, gradient, card, font weight or type size: every value is a token of `site.css`.
+
+#### The app shell
+The shell is a left sidebar, because both apps are tools a person comes back to, and a vertical navigation that stays visible suits that ([Nielsen Norman Group, vertical navigation](https://www.nngroup.com/articles/vertical-nav/)). Sign out is always its last entry, at the bottom, by the owner's rule, never a control at the top right.
+
+- **The sidebar** (`nav#app-nav`, the page's one navigation landmark, labelled "MSP Fleet Service customer app" or "MSP Fleet Service admin app"; [WAI-ARIA APG, landmark regions](https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions/)): Shop Black with white text. From the top: the shop's name as a link to the app's root, in Body at 700, 1.25rem above the entries; the entries, 0.25rem apart; and on a signed-in page, at the bottom, the session line "Signed in as …" in Label and then Sign out. The session line and Sign out stay hidden until the API answers who is signed in.
+- **The entries:** the customer app has Receipts (the receipt icon) and the help entry "Call (651) 384-0011" (the phone icon, a `tel:` link); the admin app has Customers (the users icon); Sign out has the log-out icon. Each is at least 2.75rem tall, in Label at 500, the icon 0.75rem before the words, with a 4px transparent rule on its start side. A page that is not signed in (a signed-out, no-access or 404 page) shows the name and, in the customer app, the help entry, with no Sign out. The help entry stays in the same place on every page of the customer app ([WCAG 3.2.6](https://www.w3.org/WAI/WCAG22/Understanding/consistent-help.html)).
+- **The current entry:** a 4px white rule on its start side and weight 700, so it is never marked by color alone ([WCAG 1.4.1](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html)). On the app's root the name and the entry are both the current page (`aria-current="page"`); on a page under an entry, one customer, the entry carries `aria-current="true"`, as [GOV.UK's service navigation](https://design-system.service.gov.uk/components/service-navigation/) marks the section a page belongs to. Hover underlines an entry's words; keyboard focus shows the white ring.
+- **From 64rem, the sidebar:** fixed at the left, 16rem wide, full height, scrolling on its own when it is taller than the window; the band sits beside it.
+- **From 40rem to 64rem, the rail:** fixed at the left, 4rem wide. Each entry is a 3rem square holding its icon; the name shows as the 2rem favicon mark. The words and the session line are visually hidden, never removed, and each entry's `aria-label` is its words, so its name holds while only its icon shows. On hover and keyboard focus the words show as a tooltip: Shop Black, white text in Label at 600, 0.5rem from the entry and centered on it. The gap belongs to the tooltip, so the pointer can move onto it, and Escape hides the tooltips until focus or the pointer reaches another entry ([WCAG 1.4.13](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html)).
+- **Below 40rem, the bar and the drawer:** a black bar at least 4rem tall holds the "Menu" button at its start and the shop's name, as a top app bar holds its navigation button and the app's name ([Material Design 3, top app bar](https://m3.material.io/components/top-app-bar/guidelines)). "Menu" and "Close menu" wear the site's menu button: a 2px Dark Hairline border, 3px corners, the icon and the word. "Menu" opens the drawer: a modal `dialog` from the left, `min(20rem, 100% - 3rem)` wide and full height, in Shop Black over the 60 percent dim, with "Close menu" in a 4rem bar at its top and the sidebar under it. Focus starts on "Close menu" and stays inside, and the page behind neither reacts nor scrolls ([WAI-ARIA APG, modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)). Escape, "Close menu", a tap on the dim and a chosen link close it, as a modal navigation drawer closes ([Material Design 3, navigation drawer](https://m3.material.io/components/navigation-drawer/guidelines)), and focus returns to "Menu". Sign out is an action, not a place, so the drawer stays open while it reads "Signing out…"; a failure closes it before the alert shows. Widening the window to 40rem closes it and leaves focus where it was.
+- **Without script:** below 40rem there is no bar and no drawer; the sidebar is a plain black list at the top of the page and scrolls with it. From 40rem the rail and the sidebar look the same as with script.
+- **Safe areas:** the bar's, the rail's and the sidebar's ground reach under the device's safe areas, and their entries stay inside them ([WebKit, designing websites for iPhone X](https://webkit.org/blog/7929/designing-websites-for-iphone-x/)).
+- **Motion:** the drawer slides in over 200ms under `prefers-reduced-motion: no-preference`; with reduced motion it appears at once.
+
+#### The pages
+Each page is one white band, named by its heading in Headline, with the content in the measure. Every part under the heading (a list, a form, the details) starts `clamp(2rem, 1.25rem + 3vw, 3.5rem)` below what precedes it, headed in Title at 650, and text, lists and forms are at most 48rem wide.
+
+- **Notices:** a status region and an alert region sit empty under the heading from the start, so a screen reader announces what fills them; an empty one takes no room. Loading text is plain Body in Muted on Light. A success, a failure and the note "This page needs JavaScript. Turn it on, then reload the page." stand on a 3px black rule in Body at 600; red is never used for them. "Try again" follows a failed load as a dark outline button. Without script a page shows its heading and that note, and the customer's page keeps its help text.
+- **Empty lists:** one sentence in Body: "No receipts yet. When MSP Fleet Service adds a receipt for your company, it shows up here." or "No customers yet. Add the first one below."
+- **Receipt rows:** under a 3px black rule, one row per receipt with a Light Hairline under it: the title in Title at 600 and the date and size under it in Muted on Light; the actions (Open and Download as text links for the customer, or Open as a text link and a dark outline Delete for the shop) follow below 40rem and sit at the right of the row from 40rem.
+- **Help text:** under the customer's receipts, the shop's phone as a text link and how to reset a password, in Muted on Light over a Light Hairline: the last receipt's when there are receipts, its own when there are none, so two rules never frame an empty gap.
+- **Customer table:** the column labels (Company, Contact, Email, Login, and a visually hidden "Open") in Label at 700, Muted on Light, on one line each, over a 3px black rule; rows separated by Light Hairlines; Open, a text link, in the last column, aligned to the end. On a narrow screen the table is the one part that scrolls sideways, inside its own box; the page never does ([WCAG 1.4.10](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)).
+- **Details:** one customer's company, contact, email, phone and login as label and value pairs between Light Hairlines, the label in Label at 700, Muted on Light, above its value below 40rem and in a 9rem column beside it from 40rem. A long value, such as an email address, breaks inside its column rather than widen the page. "Back to customers" is a text link above them, and the login actions follow in a row of dark outline buttons, 0.75rem apart.
+- **Fields:** each field is a visible label in Label at 700 and Ink, an optional hint in Label at 400 and Muted on Light ("PDF, 4 MB or smaller"), the error message, then the input. An input is at least 2.75rem tall and as wide as its form, which is at most 48rem wide like the details and the receipt list, so an input is never as wide as the whole page ([GOV.UK, text input](https://design-system.service.gov.uk/components/text-input/)): white with a 2px black border and 3px corners, Body text in Ink, and the black focus ring 3px outside. A date input shows the ring while any of its parts has focus, because focus sits on its month, day or year, which `:focus-visible` on the input does not reach. The file input's own button is set like a dark outline button at 650 inside the input's border, with a 2px black divider, and inverts on hover. An optional field says "(optional)" in its label; no field carries a character limit. A field in error stands on a 4px black rule at its start with 1rem of padding, and its message, which starts with a visually hidden "Error: ", is in Body at 700 in Ink; the first field in error takes focus ([WCAG 3.3.1](https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html)). A field that takes focus scrolls into view with its label and message below the sticky bar, or 3rem clear of the window's lower edge, where a phone's browser bar may cover it, when it comes from below. The form's button follows 2rem below the last field.
+- **Confirmation dialog:** a modal `dialog`, `min(100% - 2 × gutter, 32rem)` wide, white, a 2px black border, square, no shadow, over the 60 percent dim: the question in Body at 600, then the action ("Turn off" or "Delete") and Cancel as dark outline buttons. Focus starts on Cancel, the least destructive choice, as the [APG modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) advises for an action that is hard to undo; Escape closes it.
+- **Signed-out, no-access and 404 pages:** the heading ("You are signed out.", or "Sign-in did not finish. Try again." after a failed sign-in; "This login cannot open any receipts." or "This login has no staff access."; "Page not found"), one sentence in Body and Muted on Light where the page has one, then text links one under the other: "Sign in to see your receipts" or "Sign in again", and on a 404 page "Go to your receipts" or "Go to the customer list".
+- **Buttons:** the dark outline button of the site. While its request runs a button is disabled and keeps its rest look, with a progress cursor; Sign out does the same. A long label wraps inside the column instead of overflowing it at 320 CSS pixels wide.
 
 ### Forced colors and print
-- **Forced colors:** the rules, the step markers and the step track take the text color (`CanvasText`); the drawings and the service icons stroke in it; the makes strip keeps a white ground with 1rem of padding (`forced-color-adjust: none`), so the dark logos stay visible; a photo gets a `CanvasText` border. Everything else takes the system colors the browser forces. On the portal pages the rules, the hairlines, the input borders, the dialog's border and the focus ring take `CanvasText`.
-- **Print:** dark text on white (black, Ink and Muted on Light), with no colored ground. The header is static and uncolored, without its controls; the menu, the header Call, the buttons, the footer menu, the skip link and any photo are left out; the headline's rule prints black and text links print without underlines. The opening's text, the drawings, the makes in their own colors, the services, the steps and the four facts print; each fact stays whole on one page, and no section heading is left alone at the foot of a page. A portal page prints its heading, its receipts or its customers, and one customer's details, all in black: no session line, buttons, forms, dialogs or loading notice; the customer table prints whole, and a receipt row or a detail never breaks across pages.
+- **Forced colors:** the rules, the step markers and the step track take the text color (`CanvasText`); the drawings and the service icons stroke in it; the makes strip keeps a white ground with 1rem of padding (`forced-color-adjust: none`), so the dark logos stay visible; a photo gets a `CanvasText` border. Everything else takes the system colors the browser forces. In the apps the rules, the hairlines, the input borders, the file button's divider, the dialog's border and the focus ring take `CanvasText`; a sidebar entry that is not current draws its start rule in `Canvas`, so only the current entry shows its rule, and a shown tooltip gets a `CanvasText` border.
+- **Print:** dark text on white (black, Ink and Muted on Light), with no colored ground. The header is static and uncolored, without its controls; the menu, the header Call, the buttons, the footer menu, the skip link and any photo are left out; the headline's rule prints black and text links print without underlines. The opening's text, the drawings, the makes in their own colors, the services, the steps and the four facts print; each fact stays whole on one page, and no section heading is left alone at the foot of a page. An app page prints only its white band, across the whole page: its heading, its receipts or its customers, one customer's details and the help text, all in black. The bar, the drawer, the sidebar, the skip link, the buttons, the forms, the dialogs and a loading notice are left out; the customer table prints whole, a receipt row or a detail never breaks across pages, and a block heading is never left alone at the foot of a page.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** keep red to what you press: the Call buttons, the fact links' underline and the focused skip link.
-- **Do** stand new content on a rule (4px, 3px or a hairline) rather than in a box.
-- **Do** size text with the ten type tokens; a new size is a token written as `clamp(rem, rem + vw, rem)` or rem.
+- **Do** stand added content on a rule (4px, 3px or a hairline) rather than in a box.
+- **Do** size text with the ten type tokens; any other size is a token written as `clamp(rem, rem + vw, rem)` or rem.
 - **Do** give every control the three states: hover, keyboard focus with the 3px ring of its band, and press.
 - **Do** keep motion under `prefers-reduced-motion: no-preference`.
 - **Do** keep the makes as logos, in their own colors, with nothing drawn around them.
 - **Do** show a photo only when one is configured.
+- **Do** keep Sign out the last entry of the apps' sidebar, and mark the current entry with its white rule and weight, never with color alone.
 
 ### Don't:
 - **Don't** add shadows, gradients or cards.
@@ -318,3 +366,4 @@ The private pages under `/portal/`, `/admin/` and `/signed-out/` (`src/layouts/P
 - **Don't** add a label above a heading.
 - **Don't** add motion that is not a reply to the visitor.
 - **Don't** use red for anything that is not pressed.
+- **Don't** put the site's header, menu, Call button or footer on an app page.

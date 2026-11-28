@@ -1,12 +1,16 @@
 # Build once, deploy the same files twice (section 8.5 of the specification).
 #
-# The build job builds and tests the sites of both environments, the API
-# bundles and the rendered stack templates, with no AWS credentials, and
-# uploads them as one artifact, release. deploy-dev deploys that artifact to
-# msp-dev; deploy-prod deploys the same artifact to msp-prod once the owner
-# approves it in the run (the required reviewer of the msp-prod environment).
-# The deploy jobs check out no code and install no packages, so no package
-# code ever runs with AWS credentials.
+# The build job builds and tests the three apps of both environments (site,
+# the marketing site; portal, the customers' receipts; admin, the shop's
+# admin), the API bundles and the rendered stack templates, with no AWS
+# credentials, and uploads them as one artifact, release: six zips, one for
+# each app and environment, the API bundles, the templates and the checksum
+# list of all of them. deploy-dev deploys that artifact to msp-dev;
+# deploy-prod deploys the same artifact to msp-prod once the owner approves
+# it in the run (the required reviewer of the msp-prod environment). Each
+# deploy job updates the app stack, then deploys portal, admin and site, in
+# that order. The deploy jobs check out no code and install no packages, so
+# no package code ever runs with AWS credentials.
 #
 # Every action is pinned to the full commit SHA of its release tag, with the
 # version in a trailing comment, and the token gets the least it needs
@@ -72,7 +76,9 @@ jobs:
       - name: Render the stack templates
         run: pnpm render
 
-      - name: Build the msp-dev site
+      # pnpm build writes the three apps into dist/site, dist/portal and
+      # dist/admin, and pnpm validate checks the HTML of all three.
+      - name: Build the three msp-dev apps
         env:
           SITE_ENV: msp-dev
         run: |
@@ -80,7 +86,7 @@ jobs:
           pnpm validate
           mkdir -p build/site && mv dist build/site/msp-dev
 
-      - name: Build the msp-prod site
+      - name: Build the three msp-prod apps
         env:
           SITE_ENV: msp-prod
         run: |
@@ -91,16 +97,16 @@ jobs:
       - name: Build the API
         run: pnpm --filter api build
 
-      # The tests read the shipped files: the built site in TEST_DIST_DIR and
-      # the rendered templates in TEST_INFRA_DIR.
-      - name: Test the site and the templates, with coverage (msp-prod)
+      # The tests read the shipped files: the three built apps in
+      # TEST_DIST_DIR and the rendered templates in TEST_INFRA_DIR.
+      - name: Test the apps and the templates, with coverage (msp-prod)
         env:
           TEST_DIST_DIR: build/site/msp-prod
           SITE_ENV: msp-prod
           TEST_INFRA_DIR: infra/build
         run: pnpm test:coverage
 
-      - name: Test the site and the templates (msp-dev)
+      - name: Test the apps and the templates (msp-dev)
         env:
           TEST_DIST_DIR: build/site/msp-dev
           SITE_ENV: msp-dev
@@ -111,7 +117,7 @@ jobs:
         run: pnpm --filter api test:coverage
 
       # https://pipx.pypa.io/stable/reference/examples.html
-      - name: Lint the eight rendered templates
+      - name: Lint the ten rendered templates
         run: pipx run --spec cfn-lint==1.60.1 cfn-lint infra/build/msp-dev/*.yaml infra/build/msp-prod/*.yaml
 
       - name: Test the store against DynamoDB local
@@ -122,7 +128,8 @@ jobs:
       - name: Install the browsers
         run: pnpm exec playwright install --with-deps chromium webkit
 
-      # Playwright serves build/site/msp-prod, because CI is set.
+      # CI is set, so Playwright serves each app from its msp-prod build,
+      # node e2e/serve.mjs build/site/msp-prod/<app> <port>.
       - name: Test in the browsers
         run: pnpm test:e2e
 
@@ -136,16 +143,24 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # Six zips, one for each app and environment, build/<app>-<env>.zip.
       # Amplify takes the contents of the build output zipped, not its folder
       # (https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html).
-      - name: Zip the two sites
-        run: cd build/site/msp-dev && zip -r -X ../../site-msp-dev.zip . && cd ../msp-prod && zip -r -X ../../site-msp-prod.zip .
+      - name: Zip the three apps of each environment
+        run: |
+          for env in msp-dev msp-prod; do
+            for app in site portal admin; do
+              (cd "build/site/$env/$app" && zip -r -X "../../../$app-$env.zip" .)
+            done
+          done
 
       # From the repository root, so that every listed path is relative to it.
+      # The six zips are named one by one, so a missing one fails here.
       - name: Write the checksum list
         run: |
           {
-            sha256sum build/site-msp-dev.zip build/site-msp-prod.zip
+            sha256sum build/site-msp-dev.zip build/portal-msp-dev.zip build/admin-msp-dev.zip \
+              build/site-msp-prod.zip build/portal-msp-prod.zip build/admin-msp-prod.zip
             find api/dist infra/build -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
           } > build/SHA256SUMS
           cat build/SHA256SUMS
@@ -158,8 +173,8 @@ jobs:
         with:
           name: release
           path: |
-            build/site-msp-dev.zip
-            build/site-msp-prod.zip
+            build/*-msp-dev.zip
+            build/*-msp-prod.zip
             build/SHA256SUMS
             api/dist/
             infra/build/
@@ -184,6 +199,11 @@ jobs:
       id-token: write
       contents: read
     env:
+      # The job's environment, named once: every file the job deploys, the
+      # template infra/build/$SITE_ENV/app.yaml and the zips
+      # build/<app>-$SITE_ENV.zip, is named from it, so a job cannot deploy
+      # another environment's file.
+      SITE_ENV: msp-dev
       # No pager for the AWS CLI's output
       # (https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-pagination.html).
       AWS_PAGER: ''
@@ -226,7 +246,7 @@ jobs:
         env:
           ARTIFACTS_BUCKET: ${{ vars.AWS_ARTIFACTS_BUCKET }}
         run: |
-          aws cloudformation package --template-file infra/build/msp-dev/app.yaml \
+          aws cloudformation package --template-file "infra/build/$SITE_ENV/app.yaml" \
             --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --output-template-file packaged.yaml
 
       # No parameter overrides; an update keeps its automatic rollback.
@@ -239,72 +259,87 @@ jobs:
             --role-arn "$CFN_ROLE_ARN" --capabilities CAPABILITY_NAMED_IAM \
             --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --no-fail-on-empty-changeset
 
-      # An app ID matches d[a-z0-9]+, at most 20 characters
+      # One step for each app, in this order: portal, admin, then site. The
+      # site goes last, so its redirects to the apps never point at an app
+      # that does not have the new build yet. Each step reads its app's ID
+      # from the stack output APP_ID_OUTPUT and deploys the zip
+      # build/$APP_NAME-$SITE_ENV.zip to the app's main branch. The six steps
+      # of the two deploy jobs run the same script, written once under the
+      # YAML anchor deploy-app and reused by its alias
+      # (https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#yaml-anchors-and-aliases).
+      #
+      # A missing zip fails the step before any AWS call. An app ID matches
+      # d[a-z0-9]+, at most 20 characters
       # (https://docs.aws.amazon.com/amplify/latest/APIReference/API_CreateDeployment.html).
-      - name: Read the Amplify app ID
-        id: app
-        run: |
-          app_id="$(aws cloudformation describe-stacks --stack-name site-app --query "Stacks[0].Outputs[?OutputKey=='AppId'].OutputValue" --output text)"
-          if ! [[ "$app_id" =~ ^d[a-z0-9]{1,19}$ ]]; then
-            echo "::error::The site-app stack has no valid AppId output."
-            exit 1
-          fi
-          echo "app-id=$app_id" >> "$GITHUB_OUTPUT"
-
       # The upload URL is a credential for as long as it lasts. It is masked
       # before anything can print it, it is never echoed, and it reaches curl
-      # on standard input, never in a process's arguments.
-      - name: Create the deployment and upload the site
-        id: deployment
+      # on standard input, never in a process's arguments. At most 8 hours may
+      # pass between create-deployment and start-deployment
+      # (https://docs.aws.amazon.com/amplify/latest/APIReference/API_StartDeployment.html).
+      # The job is then read every 10 seconds: SUCCEED passes, FAILED or
+      # CANCELLED fails, and 15 minutes without either fails
+      # (https://docs.aws.amazon.com/amplify/latest/APIReference/API_JobSummary.html).
+      - name: Deploy the portal app
         env:
-          APP_ID: ${{ steps.app.outputs.app-id }}
-        run: |
-          created="$(aws amplify create-deployment --app-id "$APP_ID" --branch-name main --query '[jobId, zipUploadUrl]' --output text)"
+          APP_NAME: portal
+          APP_ID_OUTPUT: PortalAppId
+        run: &deploy-app |
+          app_zip="build/$APP_NAME-$SITE_ENV.zip"
+          if ! [ -f "$app_zip" ]; then
+            echo "::error::The release artifact has no $app_zip."
+            exit 1
+          fi
+          app_id="$(aws cloudformation describe-stacks --stack-name site-app --query "Stacks[0].Outputs[?OutputKey=='$APP_ID_OUTPUT'].OutputValue" --output text)"
+          if ! [[ "$app_id" =~ ^d[a-z0-9]{1,19}$ ]]; then
+            echo "::error::The site-app stack has no valid $APP_ID_OUTPUT output."
+            exit 1
+          fi
+          echo "Deploying $app_zip to the $APP_NAME app, $app_id."
+
+          created="$(aws amplify create-deployment --app-id "$app_id" --branch-name main --query '[jobId, zipUploadUrl]' --output text)"
           upload_url="${created#*$'\t'}"
           job_id="${created%%$'\t'*}"
           unset created
           echo "::add-mask::$upload_url"
           if ! [[ "$job_id" =~ ^[0-9]+$ ]] || [[ "$upload_url" != https://* ]]; then
-            echo "::error::Amplify returned no job ID or no upload URL."
+            echo "::error::Amplify returned no job ID or no upload URL for the $APP_NAME app."
             exit 1
           fi
-          printf 'url = "%s"\n' "$upload_url" | curl --fail --silent --show-error -X PUT -H 'Content-Type: application/zip' --data-binary @build/site-msp-dev.zip -K -
+          printf 'url = "%s"\n' "$upload_url" | curl --fail --silent --show-error -X PUT -H 'Content-Type: application/zip' --data-binary "@$app_zip" -K -
           unset upload_url
-          echo "job-id=$job_id" >> "$GITHUB_OUTPUT"
 
-      # At most 8 hours may pass between create-deployment and
-      # start-deployment (https://docs.aws.amazon.com/amplify/latest/APIReference/API_StartDeployment.html).
-      - name: Start the deployment
-        env:
-          APP_ID: ${{ steps.app.outputs.app-id }}
-          JOB_ID: ${{ steps.deployment.outputs.job-id }}
-        run: aws amplify start-deployment --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query jobSummary.status --output text
+          aws amplify start-deployment --app-id "$app_id" --branch-name main --job-id "$job_id" --query jobSummary.status --output text
 
-      # Every 10 seconds: SUCCEED passes, FAILED or CANCELLED fails, and 15
-      # minutes without either fails
-      # (https://docs.aws.amazon.com/amplify/latest/APIReference/API_JobSummary.html).
-      - name: Wait for the deployment
-        env:
-          APP_ID: ${{ steps.app.outputs.app-id }}
-          JOB_ID: ${{ steps.deployment.outputs.job-id }}
-        run: |
           deadline=$((SECONDS + 900))
           while :; do
-            status="$(aws amplify get-job --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query job.summary.status --output text)"
+            status="$(aws amplify get-job --app-id "$app_id" --branch-name main --job-id "$job_id" --query job.summary.status --output text)"
             case "$status" in
-              SUCCEED) echo "The deployment succeeded."; exit 0 ;;
-              FAILED | CANCELLED) echo "::error::The deployment ended with status $status."; exit 1 ;;
+              SUCCEED) echo "The deployment of the $APP_NAME app succeeded."; exit 0 ;;
+              FAILED | CANCELLED) echo "::error::The deployment of the $APP_NAME app ended with status $status."; exit 1 ;;
             esac
             if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::The deployment did not finish within 15 minutes; its last status was $status."
+              echo "::error::The deployment of the $APP_NAME app did not finish within 15 minutes; its last status was $status."
               exit 1
             fi
             sleep 10
           done
 
-  # The same steps as deploy-dev, with msp-prod in every file name. The job
-  # waits until the owner approves it in the run; a rejection fails the run
-  # and deploys nothing, and a job not approved within 30 days fails by itself.
+      - name: Deploy the admin app
+        env:
+          APP_NAME: admin
+          APP_ID_OUTPUT: AdminAppId
+        run: *deploy-app
+
+      - name: Deploy the site
+        env:
+          APP_NAME: site
+          APP_ID_OUTPUT: AppId
+        run: *deploy-app
+
+  # The same steps as deploy-dev; its SITE_ENV, msp-prod, names every file it
+  # deploys. The job waits until the owner approves it in the run; a rejection
+  # fails the run and deploys nothing, and a job not approved within 30 days
+  # fails by itself.
   deploy-prod:
     needs: deploy-dev
     runs-on: ubuntu-latest
@@ -316,6 +351,7 @@ jobs:
       id-token: write
       contents: read
     env:
+      SITE_ENV: msp-prod
       AWS_PAGER: ''
     steps:
       - name: Download the release artifact
@@ -355,7 +391,7 @@ jobs:
         env:
           ARTIFACTS_BUCKET: ${{ vars.AWS_ARTIFACTS_BUCKET }}
         run: |
-          aws cloudformation package --template-file infra/build/msp-prod/app.yaml \
+          aws cloudformation package --template-file "infra/build/$SITE_ENV/app.yaml" \
             --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --output-template-file packaged.yaml
 
       - name: Deploy the app stack
@@ -367,55 +403,20 @@ jobs:
             --role-arn "$CFN_ROLE_ARN" --capabilities CAPABILITY_NAMED_IAM \
             --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --no-fail-on-empty-changeset
 
-      - name: Read the Amplify app ID
-        id: app
-        run: |
-          app_id="$(aws cloudformation describe-stacks --stack-name site-app --query "Stacks[0].Outputs[?OutputKey=='AppId'].OutputValue" --output text)"
-          if ! [[ "$app_id" =~ ^d[a-z0-9]{1,19}$ ]]; then
-            echo "::error::The site-app stack has no valid AppId output."
-            exit 1
-          fi
-          echo "app-id=$app_id" >> "$GITHUB_OUTPUT"
-
-      - name: Create the deployment and upload the site
-        id: deployment
+      - name: Deploy the portal app
         env:
-          APP_ID: ${{ steps.app.outputs.app-id }}
-        run: |
-          created="$(aws amplify create-deployment --app-id "$APP_ID" --branch-name main --query '[jobId, zipUploadUrl]' --output text)"
-          upload_url="${created#*$'\t'}"
-          job_id="${created%%$'\t'*}"
-          unset created
-          echo "::add-mask::$upload_url"
-          if ! [[ "$job_id" =~ ^[0-9]+$ ]] || [[ "$upload_url" != https://* ]]; then
-            echo "::error::Amplify returned no job ID or no upload URL."
-            exit 1
-          fi
-          printf 'url = "%s"\n' "$upload_url" | curl --fail --silent --show-error -X PUT -H 'Content-Type: application/zip' --data-binary @build/site-msp-prod.zip -K -
-          unset upload_url
-          echo "job-id=$job_id" >> "$GITHUB_OUTPUT"
+          APP_NAME: portal
+          APP_ID_OUTPUT: PortalAppId
+        run: *deploy-app
 
-      - name: Start the deployment
+      - name: Deploy the admin app
         env:
-          APP_ID: ${{ steps.app.outputs.app-id }}
-          JOB_ID: ${{ steps.deployment.outputs.job-id }}
-        run: aws amplify start-deployment --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query jobSummary.status --output text
+          APP_NAME: admin
+          APP_ID_OUTPUT: AdminAppId
+        run: *deploy-app
 
-      - name: Wait for the deployment
+      - name: Deploy the site
         env:
-          APP_ID: ${{ steps.app.outputs.app-id }}
-          JOB_ID: ${{ steps.deployment.outputs.job-id }}
-        run: |
-          deadline=$((SECONDS + 900))
-          while :; do
-            status="$(aws amplify get-job --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query job.summary.status --output text)"
-            case "$status" in
-              SUCCEED) echo "The deployment succeeded."; exit 0 ;;
-              FAILED | CANCELLED) echo "::error::The deployment ended with status $status."; exit 1 ;;
-            esac
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::The deployment did not finish within 15 minutes; its last status was $status."
-              exit 1
-            fi
-            sleep 10
-          done
+          APP_NAME: site
+          APP_ID_OUTPUT: AppId
+        run: *deploy-app

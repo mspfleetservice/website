@@ -1,25 +1,29 @@
 /**
  * The test function of the browser tests, with their fixtures (section 9.3
  * of the portal specification):
- * - `apiOrigin`: https://{ApiDomain} of the build under test, read from the
- *   data-api-origin of its /portal/ page, so the tests follow the build's
- *   environment;
+ * - `app`: the app under test, site, portal or admin, which each project of
+ *   playwright.config.ts sets; the project's base URL is that app's server;
+ * - `apiOrigin`: https://{ApiDomain} of the builds under test, read from the
+ *   data-api-origin of the customer app's home page, so the tests follow the
+ *   builds' environment;
+ * - `env`: that environment's file of infra/env/, the one whose apiDomain the
+ *   builds name, for the hosts the site's old paths redirect to;
  * - `api`: the fake API (fake-api.ts), installed on the page; the test fails
  *   when the page asked it for an unknown route or one with no answer set;
  * - `guard`, which runs in every test by itself: the test fails on any
  *   securitypolicyviolation event, on any request to an origin other than the
- *   page's own and https://{ApiDomain}, and on any uncaught script error. A
- *   request to another origin is also stopped before it leaves the browser.
+ *   page's own and, for the two apps, https://{ApiDomain}, and on any uncaught
+ *   script error. A request to another origin is also stopped before it
+ *   leaves the browser, so nothing reaches the live hosts.
  *
  * It also holds the checks several specs share: no sideways page scroll, a
- * focused element in view below the sticky header, the Tab key of each engine,
- * and 200% text size.
+ * focused element in view below the phone's sticky bar, the Tab key of each
+ * engine, the modal dialogs and 200% text size.
  */
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { SITE_ENV_NAMES, readSiteEnv, type SiteEnv } from '../../src/lib/site-env.ts';
 import { FakeApi } from './fake-api.ts';
-
-/** The test site's origin, the web server of playwright.config.ts. */
-export const siteOrigin = 'http://localhost:4321';
+import { originOf, type App } from './servers.ts';
 
 declare global {
   interface Window {
@@ -35,28 +39,45 @@ export interface Guard {
   readonly problems: string[];
 }
 
+/** The option each project sets: the app whose server is its base URL. */
+export interface AppOptions {
+  app: App;
+}
+
 interface TestFixtures {
   api: FakeApi;
   guard: Guard;
 }
 
-interface WorkerFixtures {
+interface WorkerFixtures extends AppOptions {
   apiOrigin: string;
+  env: SiteEnv;
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
+  app: ['site', { option: true, scope: 'worker' }],
+
   apiOrigin: [
     async ({}, use) => {
-      const html = await (await fetch(`${siteOrigin}/portal/`)).text();
+      const html = await (await fetch(`${originOf('portal')}/`)).text();
       const origin = /<main[^>]* data-api-origin="(https:\/\/[a-z0-9.-]+)"/.exec(html)?.[1];
-      if (!origin) throw new Error('The built /portal/ page names no API origin in <main data-api-origin>.');
+      if (!origin) throw new Error('The built customer app names no API origin in <main data-api-origin> of its home page.');
       await use(origin);
     },
     { scope: 'worker' },
   ],
 
+  env: [
+    async ({ apiOrigin }, use) => {
+      const env = SITE_ENV_NAMES.map((name) => readSiteEnv(name)).find(({ apiDomain }) => `https://${apiDomain}` === apiOrigin);
+      if (!env) throw new Error(`No file of infra/env/ has the API origin ${apiOrigin} of the builds.`);
+      await use(env);
+    },
+    { scope: 'worker' },
+  ],
+
   guard: [
-    async ({ page, apiOrigin }, use) => {
+    async ({ page, app, apiOrigin }, use) => {
       const problems: string[] = [];
       await page.exposeFunction('__reportCspViolation', (text: string) => {
         problems.push(`Content Security Policy violation: ${text}`);
@@ -72,13 +93,14 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           true,
         );
       });
-      const allowed = new Set([siteOrigin, apiOrigin]);
+      // The site calls no API (section 9.3), so for it a request to the API is another origin's too.
+      const allowed = new Set(app === 'site' ? [originOf(app)] : [originOf(app), apiOrigin]);
       // A data: or blob: URL never leaves the browser, so only network URLs count.
       const foreign = (url: URL): boolean => /^(?:https?|wss?):$/.test(url.protocol) && !allowed.has(url.origin);
       page.on('request', (request) => {
         if (foreign(new URL(request.url()))) problems.push(`request to another origin: ${request.url()}`);
       });
-      // Nothing may leave for another origin, such as the live site: such a request is stopped here.
+      // Nothing may leave for another origin, such as a live host: such a request is stopped here.
       await page.route(foreign, (route) => route.abort('blockedbyclient'));
       page.on('pageerror', (error) => problems.push(`uncaught script error: ${error.message}`));
       await use({ problems });
@@ -89,8 +111,8 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     { auto: true },
   ],
 
-  api: async ({ page, apiOrigin, browserName }, use) => {
-    const api = new FakeApi(apiOrigin, siteOrigin, browserName === 'webkit');
+  api: async ({ page, app, apiOrigin, browserName }, use) => {
+    const api = new FakeApi(apiOrigin, originOf(app), browserName === 'webkit');
     await api.install(page);
     await use(api);
     expect(api.problems, 'the page asked the fake API for something it has no answer for').toEqual([]);
@@ -121,35 +143,62 @@ export async function recordStatus(page: Page): Promise<string[]> {
   return shown;
 }
 
-/** The page scrolls sideways at the current viewport: its content is wider than the viewport. */
+/** The page does not scroll sideways at the current viewport: its content is no wider than the viewport. */
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {
   const widths = await page.evaluate(() => ({
     content: document.documentElement.scrollWidth,
     viewport: document.documentElement.clientWidth,
   }));
-  expect(widths.content, 'the page must not scroll sideways').toBeLessThanOrEqual(widths.viewport);
+  expect(widths.content, `the page must not scroll sideways: content ${widths.content} px wide, viewport ${widths.viewport} px`).toBeLessThanOrEqual(
+    widths.viewport,
+  );
+}
+
+/** How focus reached the element an in-view check looks at. */
+export interface FocusMove {
+  /**
+   * 'script' when the page's own script moved focus and scrolled the element
+   * into view, as for a field in error: the element must be wholly in view.
+   * 'tab' when the browser moved focus, as the Tab key does: the browser
+   * brings the text line into view and can leave the field's lower padding
+   * and border, about 12 CSS px, under the window's edge, ignoring its scroll
+   * margin. WebKit did so in the first build's runs and Chromium did so at a
+   * 320 px high window in these runs, so after a Tab the check allows 16 px
+   * there in both engines.
+   */
+  readonly by: 'script' | 'tab';
+  readonly browserName: string;
+}
+
+/** The room below the window's edge an in-view check allows: 16 px after the browser's own focus move, else none. */
+export function bottomAllowance(move: FocusMove): number {
+  return move.by === 'tab' ? 16 : 0;
 }
 
 /**
- * The element has focus and sits in the viewport, wholly below the sticky
- * header. The page may scroll smoothly, so the check waits for it to settle.
+ * The element has focus and sits in the viewport, wholly below the phone's
+ * sticky bar. The scripts scroll instantly, so this needs no smooth scroll to
+ * finish; it polls only for the browser to lay the page out. A failure shows
+ * where the element was, in numbers, and what the page says about its own
+ * scrolling.
  */
-export async function expectFocusedInView(target: Locator): Promise<void> {
+export async function expectFocusedInView(target: Locator, move: FocusMove): Promise<void> {
   await expect(target).toBeFocused();
+  const allowance = bottomAllowance(move);
   try {
     await expect
       .poll(
         () =>
-          target.evaluate((element) => {
-            const header = document.querySelector('.site-header');
+          target.evaluate((element, below) => {
+            const header = document.querySelector('.app-bar');
             const top = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
             const box = element.getBoundingClientRect();
             // Layout is in fractions of a pixel and scrolling is in whole pixels, so allow one pixel either way.
-            if (box.top >= top - 1 && box.bottom <= window.innerHeight + 1) return 'in view';
+            if (box.top >= top - 1 && box.bottom <= window.innerHeight + 1 + below) return 'in view';
             // The numbers are the answer, so a failure shows where the field was.
-            return `field ${Math.round(box.top)} to ${Math.round(box.bottom)}, header ends at ${Math.round(top)}, window ${window.innerHeight} high, scrolled ${Math.round(window.scrollY)}`;
-          }),
-        { message: 'the focused field must be in view below the sticky header' },
+            return `field ${Math.round(box.top)} to ${Math.round(box.bottom)}, bar ends at ${Math.round(top)}, window ${window.innerHeight} high, ${below} px allowed below it, scrolled ${Math.round(window.scrollY)}`;
+          }, allowance),
+        { message: `the focused field must be in view below the sticky bar, in ${move.browserName} after ${move.by === 'tab' ? 'a Tab' : "the page's script"}` },
       )
       .toBe('in view');
   } catch (error) {
@@ -172,21 +221,45 @@ export async function expectFocusedInView(target: Locator): Promise<void> {
 }
 
 /**
- * Scrolls the page so that the element sits under the sticky header, out of
- * view, as when the user has scrolled down to the submit button.
+ * The window's height while a test scrolls a field out of view: short enough
+ * that each app page scrolls at both widths, as a phone held sideways is.
  */
-export async function scrollUnderHeader(target: Locator): Promise<void> {
-  await target.evaluate((element) => {
-    const header = document.querySelector('.site-header');
-    const bottom = header ? header.getBoundingClientRect().bottom : 0;
-    window.scrollBy({ top: element.getBoundingClientRect().bottom - bottom + 1, behavior: 'instant' });
-  });
-  const hidden = await target.evaluate((element) => {
-    const header = document.querySelector('.site-header');
-    const bottom = header ? header.getBoundingClientRect().bottom : 0;
-    return element.getBoundingClientRect().bottom <= bottom;
-  });
-  expect(hidden, 'the field must start out of view, under the sticky header').toBe(true);
+export const shortWindowHeight = 320;
+
+/** Keeps the window's width and makes it {@link shortWindowHeight} high, so the page scrolls. */
+export async function shortenWindow(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  expect(size, 'the project must set a viewport').not.toBeNull();
+  await page.setViewportSize({ width: size?.width ?? 0, height: shortWindowHeight });
+}
+
+/**
+ * Scrolls the page so that the element is out of view, as when the user has
+ * scrolled down to the submit button: above the window's top, under the
+ * phone's sticky bar where there is one, or, where the page ends too soon for
+ * that, below the window's bottom with the page at its top. The test gives the
+ * page a window short enough to scroll ({@link shortenWindow}).
+ */
+export async function scrollOutOfView(target: Locator): Promise<void> {
+  const place = (): Promise<{ top: number; bottom: number; bar: number; height: number; scrolled: number }> =>
+    target.evaluate((element) => {
+      const header = document.querySelector('.app-bar');
+      const bar = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
+      const box = element.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, bar, height: window.innerHeight, scrolled: window.scrollY };
+    });
+  const before = await place();
+  await target.evaluate((_element, by) => window.scrollBy({ top: by, behavior: 'instant' }), before.bottom - before.bar + 1);
+  let after = await place();
+  if (after.bottom > after.bar) {
+    await target.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    after = await place();
+  }
+  expect(
+    after.bottom <= after.bar || after.top >= after.height,
+    `the field must start out of view: field ${Math.round(after.top)} to ${Math.round(after.bottom)}, bar ends at ${Math.round(after.bar)}, ` +
+      `window ${after.height} high, scrolled ${Math.round(after.scrolled)}`,
+  ).toBe(true);
 }
 
 /**
@@ -199,22 +272,29 @@ export function tabKey(browserName: string): string {
   return browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
 }
 
+/** The description focusOrder gives the focused element: `#id`, or its tag and text. */
+export async function focusedName(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const element = document.activeElement;
+    if (!element || element === document.body) return '(body)';
+    if (element.id) return `#${element.id}`;
+    const label = element.getAttribute('aria-label');
+    return `${element.tagName.toLowerCase()}: ${label ?? element.textContent?.replace(/\s+/g, ' ').trim() ?? ''}`;
+  });
+}
+
 /**
  * Presses `key` until focus reaches the element `last` describes, and gives
  * each element focus visited on the way, described as `#id` or as its tag and
- * text, such as `a: Open receipt: Brake service`. A control that takes several
- * presses, such as a date input with its month, day and year, is listed once.
+ * its accessible label or text, such as `a: Open receipt: Brake service`. A
+ * control that takes several presses, such as a date input with its month,
+ * day and year, is listed once.
  */
 export async function focusOrder(page: Page, key: string, last: string, most = 40): Promise<string[]> {
   const visited: string[] = [];
   for (let press = 0; press < most && visited.at(-1) !== last; press += 1) {
     await page.keyboard.press(key);
-    const current = await page.evaluate(() => {
-      const element = document.activeElement;
-      if (!element || element === document.body) return '(body)';
-      if (element.id) return `#${element.id}`;
-      return `${element.tagName.toLowerCase()}: ${element.textContent?.replace(/\s+/g, ' ').trim() ?? ''}`;
-    });
+    const current = await focusedName(page);
     if (visited.at(-1) !== current) visited.push(current);
   }
   return visited;
@@ -228,19 +308,28 @@ export async function pressEnterOn(page: Page, target: Locator): Promise<void> {
 
 /**
  * The dialog is open as a modal, in the top layer: it matches :modal, nothing
- * paints over its question, and its backdrop covers the sticky header.
+ * paints over its top, and its backdrop covers the page behind it, the
+ * phone's bar and the sidebar included.
  */
 export async function expectModal(dialog: Locator): Promise<void> {
   await expect(dialog).toBeVisible();
+  // The drawer slides in where motion is not reduced; it is measured where it comes to rest.
+  await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   const placement = await dialog.evaluate((element) => {
     const box = element.getBoundingClientRect();
     const onTop = element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 8));
-    const header = document.querySelector('.site-header');
-    const corner = header?.getBoundingClientRect();
-    const headerCovered = !corner || !header?.contains(document.elementFromPoint(corner.left + 2, corner.top + 2));
-    return { modal: element.matches(':modal'), onTop, headerCovered };
+    // Each piece of the shell that shows must be under the backdrop.
+    const shell = [document.querySelector('.app-bar'), document.querySelector('body > .app-nav')].filter(
+      (piece): piece is Element => piece !== null && piece.getBoundingClientRect().height > 0 && !element.contains(piece),
+    );
+    const shellCovered = shell.every((piece) => {
+      const corner = piece.getBoundingClientRect();
+      const hit = document.elementFromPoint(corner.left + 2, corner.top + 2);
+      return hit === null || !piece.contains(hit);
+    });
+    return { modal: element.matches(':modal'), onTop, shellCovered };
   });
-  expect(placement, 'the dialog must be modal, in the top layer').toEqual({ modal: true, onTop: true, headerCovered: true });
+  expect(placement, 'the dialog must be modal, in the top layer').toEqual({ modal: true, onTop: true, shellCovered: true });
 }
 
 /** Sets the page's text to 200% of its size, as a browser's text-size setting does (WCAG 1.4.4). */

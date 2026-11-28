@@ -1,25 +1,29 @@
 /**
- * /admin/customer/?id={customerId}, one customer (section 6.6 of the portal
- * specification): every state and text, the login actions, the two native
- * dialogs, the upload form with its checks, and the receipts list, against
- * the built site and the fake API.
+ * The admin app's /customer/?id={customerId}, one customer (section 6.6 of
+ * the portal specification): every state and text, the login actions, the
+ * two native dialogs, the upload form with its checks, and the receipts list,
+ * against the built app and the fake API. Sign-out and the shell are in
+ * pages.spec.ts.
  */
 import type { Locator, Page } from '@playwright/test';
-import type { AdminCustomer, AdminCustomerResponse } from '../api/src/contract.ts';
-import { business } from '../src/data/business.ts';
-import { adminMe, adminReceipts, customerPage, customers, ids, oversizePdf, receiptText, testPdf, uploaded } from './fixtures/data.ts';
-import { created, deferred, errors, fail, noAnswer, noContent, ok, redirect, stubPage } from './fixtures/fake-api.ts';
+import type { AdminCustomer, AdminCustomerResponse } from '../../api/src/contract.ts';
+import { business } from '../../src/data/business.ts';
+import { adminMe, adminReceipts, customerPage, customers, ids, oversizePdf, receiptText, testPdf, uploaded } from '../fixtures/data.ts';
+import { created, deferred, errors, fail, noAnswer, noContent, ok, redirect, stubPage } from '../fixtures/fake-api.ts';
+import { originOf } from '../fixtures/servers.ts';
 import {
   expect,
   expectFocusedInView,
   expectModal,
   focusOrder,
   pressEnterOn,
-  scrollUnderHeader,
-  siteOrigin,
+  scrollOutOfView,
+  shortenWindow,
   tabKey,
   test,
-} from './fixtures/test.ts';
+} from '../fixtures/test.ts';
+
+const adminOrigin = originOf('admin');
 
 const text = {
   title: `Customer | ${business.name}`,
@@ -64,7 +68,7 @@ const alderPage = customerPage(customers.alder, adminReceipts);
 
 /** Opens the page of a customer. */
 async function openCustomer(page: Page, id: string = ids.alder, extra = ''): Promise<void> {
-  await page.goto(`/admin/customer/?id=${id}${extra}`);
+  await page.goto(`/customer/?id=${id}${extra}`);
 }
 
 /**
@@ -81,7 +85,7 @@ const localToday = '2026-03-20';
 /** The rows of the receipts list. */
 const rows = (page: Page): Locator => page.locator('#receipts-list > li');
 
-test.describe('/admin/customer/', () => {
+test.describe('the customer page, /customer/', () => {
   // Behind UTC, so a date-only receipt date shown in the browser's zone would also show the day before.
   test.use({ timezoneId });
 
@@ -179,11 +183,11 @@ test.describe('/admin/customer/', () => {
     ['no ID', ''],
   ] as const) {
     test(`says the customer was not found for ${name}, and asks the API only for the session`, async ({ page, api }) => {
-      await page.goto(`/admin/customer/${query}`);
+      await page.goto(`/customer/${query}`);
       await expect(page.locator('#alert')).toHaveText(text.notFound);
       const back = page.getByRole('link', { name: text.back, exact: true });
       await expect(back).toBeVisible();
-      await expect(back).toHaveAttribute('href', '/admin/');
+      await expect(back).toHaveAttribute('href', '/');
       await expect(page.locator('#customer')).toBeHidden();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Customer');
       expect(api.callsTo(customerRoute)).toHaveLength(0);
@@ -197,7 +201,7 @@ test.describe('/admin/customer/', () => {
     await openCustomer(page, ids.dogwood);
     await expect(page.locator('#alert')).toHaveText(text.notFound);
     await page.getByRole('link', { name: text.back, exact: true }).click();
-    await expect(page).toHaveURL(`${siteOrigin}/admin/`);
+    await expect(page).toHaveURL(`${adminOrigin}/`);
     await expect(page.getByRole('link', { name: 'Open Alder Freight', exact: true })).toBeVisible();
   });
 
@@ -234,11 +238,11 @@ test.describe('/admin/customer/', () => {
     api.on(customerRoute, ok(alderPage));
     api.on(
       'GET /api/admin/customers/{customerId}/receipts/{receiptId}/file',
-      redirect(`${siteOrigin}/admin/customer/?id=${ids.alder}&error=file`),
+      redirect(`${adminOrigin}/customer/?id=${ids.alder}&error=file`),
     );
     await openCustomer(page);
     await page.getByRole('link', { name: 'Open receipt: Brake service', exact: true }).click();
-    await expect(page).toHaveURL(`${siteOrigin}/admin/customer/?id=${ids.alder}&error=file`);
+    await expect(page).toHaveURL(`${adminOrigin}/customer/?id=${ids.alder}&error=file`);
     await expect(page.locator('#alert')).toHaveText(text.fileFailed);
     const [call] = api.callsTo('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file');
     expect(call?.params).toEqual({ customerId: ids.alder, receiptId: ids.brakes });
@@ -395,15 +399,17 @@ test.describe('/admin/customer/', () => {
   test.describe('Add a receipt', () => {
     const uploadRoute = 'POST /api/admin/customers/{customerId}/receipts';
 
-    test('checks the form before sending: each empty field gets its error, and focus goes to the file, in view below the header', async ({ page, api }) => {
+    test('checks the form before sending: each empty field gets its error, and focus goes to the file, wholly in view', async ({ page, api, browserName }) => {
       api.on(customerRoute, ok(alderPage));
       await openCustomer(page);
       await page.locator('#date').fill('');
-      await scrollUnderHeader(page.locator('#file'));
+      await shortenWindow(page);
+      await scrollOutOfView(page.locator('#file'));
       await page.locator('#upload-submit').evaluate((button) => button.focus({ preventScroll: true }));
       await page.keyboard.press('Enter');
 
-      await expectFocusedInView(page.locator('#file'));
+      // The page's script moves focus and scrolls, so the field must be wholly in view.
+      await expectFocusedInView(page.locator('#file'), { by: 'script', browserName });
       for (const [id, message] of [
         ['file', text.chooseFile],
         ['date', text.noDate],
@@ -481,14 +487,14 @@ test.describe('/admin/customer/', () => {
       ['not a PDF', 'not_pdf', text.notPdf],
       ['too large', 'too_large', text.tooLarge],
     ] as const) {
-      test(`shows the API's answer that the file is ${name} as the file's error`, async ({ page, api }) => {
+      test(`shows the API's answer that the file is ${name} as the file's error`, async ({ page, api, browserName }) => {
         api.on(customerRoute, ok(alderPage)).on(uploadRoute, fail({ code, message: 'From the API.' }));
         await openCustomer(page);
         await page.locator('#file').setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: testPdf });
         await page.locator('#title').fill('Coolant flush');
         await page.locator('#title').press('Enter');
         await expect(page.locator('#file-error')).toHaveText(`Error: ${message}`);
-        await expectFocusedInView(page.locator('#file'));
+        await expectFocusedInView(page.locator('#file'), { by: 'script', browserName });
         await expect(page.locator('#alert')).toBeEmpty();
         await expect(page.locator('#status')).toBeEmpty();
       });
@@ -602,13 +608,16 @@ test.describe('/admin/customer/', () => {
     { name: 'active', customer: customers.alder, actions: ['#turn-off'] },
     { name: 'turned off', customer: customers.cedar, actions: ['#turn-on'] },
   ] as const) {
-    test(`works from the keyboard, ${name}: Sign out, the login actions, the form, then each receipt's Open and Delete`, async ({ page, api, browserName }) => {
+    test(`works from the keyboard, ${name}: after the skip link, the login actions, the form, then each receipt's Open and Delete`, async ({ page, api, browserName }) => {
       api.on(customerRoute, ok(customerPage(customer, adminReceipts)));
       await openCustomer(page, customer.id);
       await expect(rows(page)).toHaveCount(adminReceipts.length);
-      await page.locator('#sign-out').focus();
+      const tab = tabKey(browserName);
+      await page.keyboard.press(tab);
+      await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+      await page.keyboard.press('Enter');
       const last = `button: Delete receipt: ${adminReceipts.at(-1)?.title ?? ''}`;
-      expect(await focusOrder(page, tabKey(browserName), last)).toEqual([
+      expect(await focusOrder(page, tab, last)).toEqual([
         ...actions,
         '#file',
         '#date',

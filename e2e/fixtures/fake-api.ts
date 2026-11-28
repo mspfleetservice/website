@@ -7,8 +7,9 @@
  * unknown, and a route the test gave no answer for is recorded as
  * unanswered; the test fixture fails the test on either.
  *
- * Each answer carries Access-Control-Allow-Origin with the test site's own
- * origin and Access-Control-Allow-Credentials: true, and a preflight OPTIONS
+ * Each answer carries Access-Control-Allow-Origin with the origin of the app
+ * under test, the calling page's own, and Access-Control-Allow-Credentials:
+ * true, and a preflight OPTIONS
  * request gets 204 with the allowed headers and methods of the API's CORS rule
  * (section 8.4), so the browser's CORS checks pass as they do against API
  * Gateway. The answer bodies are typed with the response types of
@@ -139,9 +140,9 @@ const patterns = routes.map((route) => ({
 /**
  * The stand-in for the managed-login logout of section 5.5. The real API
  * answers sign-out with the logout URL of a Cognito pool, which comes back to
- * /signed-out/; the browser tests may reach only the site and the API, so the
- * fake's sign-out answers with this path on the API host, which redirects to
- * the test site's /signed-out/ the same way.
+ * the app's /signed-out/; the browser tests may reach only the app and the
+ * API, so the fake's sign-out answers with this path on the API host, which
+ * redirects to the app's /signed-out/ the same way.
  */
 export const managedLogoutPath = '/__managed-login/logout';
 
@@ -156,14 +157,14 @@ export class FakeApi {
 
   /**
    * @param origin The API's origin, https://{ApiDomain}.
-   * @param siteOrigin The test site's origin, which the answers allow through CORS.
+   * @param appOrigin The origin of the app under test, which the answers allow through CORS.
    * @param redirectByPage Whether a redirect is sent as a page that goes on at once rather than
    *   as a 3xx answer. Playwright cannot fulfill a request with a redirect status in WebKit (it
    *   fails with "Cannot fulfill with redirect status"), so the WebKit projects need it.
    */
   constructor(
     readonly origin: string,
-    readonly siteOrigin: string,
+    readonly appOrigin: string,
     readonly redirectByPage = false,
   ) {}
 
@@ -191,10 +192,10 @@ export class FakeApi {
     );
   }
 
-  /** The headers of every answer: CORS for the test site, and no caching, as the API sends (section 4.1). */
+  /** The headers of every answer: CORS for the app under test, and no caching, as the API sends (section 4.1). */
   #headers(extra: Record<string, string> = {}): Record<string, string> {
     return {
-      'Access-Control-Allow-Origin': this.siteOrigin,
+      'Access-Control-Allow-Origin': this.appOrigin,
       'Access-Control-Allow-Credentials': 'true',
       'Cache-Control': 'no-store',
       ...extra,
@@ -218,7 +219,7 @@ export class FakeApi {
     }
     if (method === 'GET' && url.pathname === managedLogoutPath) {
       this.managedLogouts.push({ url, navigation: request.isNavigationRequest() });
-      await this.#send(route, redirect(`${this.siteOrigin}/signed-out/`));
+      await this.#send(route, redirect(`${this.appOrigin}/signed-out/`));
       return;
     }
     const match = patterns.map((pattern) => ({ pattern, found: pattern.path.exec(url.pathname) })).find(

@@ -1,32 +1,44 @@
 // @ts-check
 /**
- * A small static server for a built site, for the browser tests (section 9.3
- * of the portal specification). playwright.config.ts starts it as its web
- * server: `node e2e/serve.mjs <folder>`. It answers as the Amplify app does
- * (section 8.4):
- * - a folder URL, such as /portal/, from the folder's index.html;
- * - a folder URL without its trailing slash, such as /portal, with a 301 to
- *   the same URL with the slash, the query kept;
- * - a path with no file with 404.html and status 404;
- * - every answer with the custom headers of section 8.4: the security headers
- *   on every path, X-Robots-Tag only for an environment that is not indexed,
- *   and Cache-Control on a 200 answer under /_astro/ only, as Amplify applies
- *   a Cache-Control custom header to 200 answers only.
+ * A small static server for one built app, for the browser tests (section 9.3
+ * of the portal specification). playwright.config.ts starts it once for each
+ * app as its web servers: `node e2e/serve.mjs <built app folder> <port>`, such
+ * as `node e2e/serve.mjs dist/portal 4322`. It answers as that app's Amplify
+ * app does (section 8.4):
+ * - a folder URL, such as /customer/, from the folder's index.html;
+ * - a folder URL without its trailing slash, such as /customer, with a 301 to
+ *   the same URL with the slash, the query kept (E266);
+ * - for the site only, the old app paths (decision D42) with a 301 to the
+ *   apps' real hosts, the rest of the path and the query kept: /portal and
+ *   /portal/… to https://{PortalDomain}/…, /admin and /admin/… to
+ *   https://{AdminDomain}/…, /signed-out and /signed-out/… to
+ *   https://{PortalDomain}/signed-out/…;
+ * - a path with no file with that app's 404.html and status 404;
+ * - every answer with that app's custom headers of section 8.4: the security
+ *   headers on every path; Strict-Transport-Security with includeSubDomains
+ *   for the two apps and without it for the site; X-Robots-Tag on every
+ *   answer of the two apps, and on the site's only in an environment that is
+ *   not indexed; and Cache-Control on a 200 answer under /_astro/ only, as
+ *   Amplify applies a Cache-Control custom header to 200 answers only.
+ * The msp-prod rule from www.{SiteDomain} to {SiteDomain} matches a host
+ * name, which a server on localhost never receives, so it is not served here.
  *
- * Which environment the folder was built for comes from the build itself:
- * the connect-src host of its home page's Content Security Policy is the
- * apiDomain of one of the files in infra/env/.
+ * Which app the folder holds is its last name, site, portal or admin, as the
+ * builds write them (dist/<app>, build/site/<env>/<app>). Which environment it
+ * was built for comes from the build itself: an app's home page names the
+ * apiDomain of its environment in the connect-src of its Content Security
+ * Policy, and the site's home page names its siteDomain in its canonical link.
  *
- * It listens on port 4321 of the loopback addresses only, 127.0.0.1 and ::1,
- * so that http://localhost:4321 reaches it whichever address localhost
+ * It listens on the given port of the loopback addresses only, 127.0.0.1 and
+ * ::1, so that http://localhost:<port> reaches it whichever address localhost
  * resolves to first, and nothing outside this computer does.
  */
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { SITE_ENV_NAMES, readSiteEnv } from '../src/lib/site-env.ts';
+import { readSiteApp } from '../src/lib/site-app.ts';
 
-const PORT = 4321;
 const HOSTS = ['127.0.0.1', '::1'];
 
 /** The media types of the files a build holds. */
@@ -50,39 +62,78 @@ const TYPES = new Map([
   ['.pdf', 'application/pdf'],
 ]);
 
-const folderArgument = process.argv[2];
-if (!folderArgument) {
-  console.error('Usage: node e2e/serve.mjs <built site folder>');
+const [folderArgument, portArgument] = process.argv.slice(2);
+const port = Number(portArgument);
+if (!folderArgument || !Number.isInteger(port) || port < 1024 || port > 65535) {
+  console.error('Usage: node e2e/serve.mjs <built app folder> <port from 1024 to 65535>');
   process.exit(2);
 }
 const root = resolve(folderArgument);
+const app = readSiteApp(basename(root));
 
 /**
- * The environment the folder was built for: the one whose apiDomain the home
- * page's connect-src names.
+ * The environment the folder was built for: for an app, the one whose
+ * apiDomain the home page's connect-src names; for the site, the one whose
+ * siteDomain its canonical link names.
  * @returns {Promise<import('../src/lib/site-env.ts').SiteEnv>}
  */
 async function builtEnvironment() {
   const home = await readFile(join(root, 'index.html'), 'utf8').catch(() => {
     throw new Error(`${root} has no index.html: run pnpm build first`);
   });
+  const envs = SITE_ENV_NAMES.map((name) => readSiteEnv(name));
+  if (app === 'site') {
+    const host = /<link rel="canonical" href="https:\/\/([a-z0-9.-]+)\/"/.exec(home)?.[1];
+    const env = envs.find(({ siteDomain }) => siteDomain === host);
+    if (!env) throw new Error(`${root}/index.html names no site host of infra/env/ in its canonical link`);
+    return env;
+  }
   const host = /connect-src https:\/\/([a-z0-9.-]+)/.exec(home)?.[1];
-  const env = SITE_ENV_NAMES.map((name) => readSiteEnv(name)).find(({ apiDomain }) => apiDomain === host);
+  const env = envs.find(({ apiDomain }) => apiDomain === host);
   if (!env) throw new Error(`${root}/index.html names no API host of infra/env/ in its connect-src`);
   return env;
 }
 
 const env = await builtEnvironment();
 
-/** The custom headers of section 8.4 that apply to every path. */
+/** The custom headers of section 8.4 that apply to every path of this app. */
 const everyPath = {
-  'Strict-Transport-Security': 'max-age=31536000',
+  'Strict-Transport-Security': app === 'site' ? 'max-age=31536000' : 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "frame-ancestors 'none'",
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  ...(env.searchIndexing ? {} : { 'X-Robots-Tag': 'noindex' }),
+  ...(app === 'site' && env.searchIndexing ? {} : { 'X-Robots-Tag': 'noindex' }),
 };
+
+/**
+ * The site's rules for the old app paths (section 8.4, rule 2), in order:
+ * each source, as a path with no placeholder or as a path followed by a
+ * placeholder, and the target the placeholder carries into.
+ * @type {readonly { readonly exact: string, readonly prefix: string, readonly target: string }[]}
+ */
+const oldAppPaths =
+  app === 'site'
+    ? [
+        { exact: '/portal', prefix: '/portal/', target: `https://${env.portalDomain}/` },
+        { exact: '/admin', prefix: '/admin/', target: `https://${env.adminDomain}/` },
+        { exact: '/signed-out', prefix: '/signed-out/', target: `https://${env.portalDomain}/signed-out/` },
+      ]
+    : [];
+
+/**
+ * Where an old app path goes, with the rest of its path and its query, or
+ * null for any other path.
+ * @param {URL} url
+ * @returns {string | null}
+ */
+function movedTo(url) {
+  for (const { exact, prefix, target } of oldAppPaths) {
+    if (url.pathname === exact) return `${target}${url.search}`;
+    if (url.pathname.startsWith(prefix)) return `${target}${url.pathname.slice(prefix.length)}${url.search}`;
+  }
+  return null;
+}
 
 /**
  * The file a path names, or null when the path leaves the folder or cannot be
@@ -115,11 +166,14 @@ async function kindOf(path) {
 }
 
 /**
- * The answer for one request: a file, a redirect or the 404 page.
+ * The answer for one request: a redirect, a file or the 404 page. The rules
+ * apply from the top down, as Amplify applies them (E184).
  * @param {URL} url
  * @returns {Promise<{ status: number, headers: Record<string, string>, file?: string }>}
  */
 async function answer(url) {
+  const moved = movedTo(url);
+  if (moved !== null) return { status: 301, headers: { Location: moved } };
   const file = fileOf(url.pathname);
   if (file !== null) {
     if (url.pathname.endsWith('/')) {
@@ -146,7 +200,7 @@ async function respond(request, response) {
     response.writeHead(405, { ...everyPath, Allow: 'GET, HEAD' }).end();
     return;
   }
-  const url = new URL(request.url ?? '/', `http://localhost:${PORT}`);
+  const url = new URL(request.url ?? '/', `http://localhost:${port}`);
   const { status, headers, file } = await answer(url);
   /** @type {Record<string, string | number>} */
   const head = { ...everyPath, ...headers };
@@ -178,9 +232,9 @@ for (const host of HOSTS) {
   listener.on('error', (/** @type {NodeJS.ErrnoException} */ error) => {
     // A computer without IPv6 has no ::1; 127.0.0.1 then serves localhost alone.
     if (host === '::1' && (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT')) return;
-    console.error(`Cannot listen on ${host} port ${PORT}: ${error.message}`);
+    console.error(`Cannot listen on ${host} port ${port}: ${error.message}`);
     process.exit(1);
   });
-  listener.listen(PORT, host);
+  listener.listen(port, host);
 }
-console.log(`Serving ${root} (${env.environment}) at http://localhost:${PORT}/`);
+console.log(`Serving ${root} (${app}, ${env.environment}) at http://localhost:${port}/`);

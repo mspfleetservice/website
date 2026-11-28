@@ -5,7 +5,7 @@
  * too. The site's two projects keep the site build to the tests that read it,
  * and the built project builds each app itself, so the root build scripts
  * (section 8.1 of the portal specification) are checked here as written.
- * The Playwright config's server, engines and viewports are the ones section
+ * The Playwright config's servers, engines and viewports are the ones section
  * 9.3 of the portal specification fixes.
  */
 import { readFileSync } from 'node:fs';
@@ -147,7 +147,11 @@ describe('the API config', () => {
 
 describe('the Playwright config', () => {
   const savedCi = process.env.CI;
-  const origin = 'http://localhost:4321';
+  const servers = [
+    { app: 'site', port: 4321 },
+    { app: 'portal', port: 4322 },
+    { app: 'admin', port: 4323 },
+  ] as const;
 
   afterEach(() => {
     if (savedCi === undefined) delete process.env.CI;
@@ -161,34 +165,59 @@ describe('the Playwright config', () => {
     return module.default;
   }
 
-  it('tests dist/ locally, in Chromium and WebKit, at a phone and a desktop viewport', async () => {
+  /** The web servers the config starts, one for each app, from `build`. */
+  function serversFrom(build: string): unknown[] {
+    return servers.map(({ app, port }) => ({
+      command: `node e2e/serve.mjs ${build}/${app} ${port}`,
+      url: `http://localhost:${port}`,
+      reuseExistingServer: false,
+    }));
+  }
+
+  it('serves dist/<app> locally, each app on its own port, with test.only allowed', async () => {
     delete process.env.CI;
     const config = await loadPlaywright();
     expect(config.testDir).toBe('e2e');
     expect(config.forbidOnly).toBe(false);
-    expect(config.use?.baseURL).toBe(origin);
-    expect(config.webServer).toEqual({ command: 'node e2e/serve.mjs dist', url: origin, reuseExistingServer: false });
-    const projects = (config.projects ?? []).map((project) => ({
-      name: project.name,
-      engine: project.use?.defaultBrowserType,
-      viewport: project.use?.viewport,
-    }));
-    expect(projects).toEqual([
-      { name: 'chromium-phone', engine: 'chromium', viewport: { width: 390, height: 844 } },
-      { name: 'chromium-desktop', engine: 'chromium', viewport: { width: 1280, height: 800 } },
-      { name: 'webkit-phone', engine: 'webkit', viewport: { width: 390, height: 844 } },
-      { name: 'webkit-desktop', engine: 'webkit', viewport: { width: 1280, height: 800 } },
-    ]);
+    // With several web servers, each project sets its own base URL (https://playwright.dev/docs/test-webserver).
+    expect(config.use?.baseURL).toBeUndefined();
+    expect(config.webServer).toEqual(serversFrom('dist'));
   });
 
-  it('tests the msp-prod build in CI, where test.only fails the run', async () => {
+  it('serves the msp-prod builds in CI, where test.only fails the run', async () => {
     process.env.CI = 'true';
     const config = await loadPlaywright();
     expect(config.forbidOnly).toBe(true);
-    expect(config.webServer).toEqual({
-      command: 'node e2e/serve.mjs build/site/msp-prod',
-      url: origin,
-      reuseExistingServer: false,
-    });
+    expect(config.webServer).toEqual(serversFrom('build/site/msp-prod'));
+  });
+
+  it('runs each app\'s specs in Chromium and WebKit, at a phone and a desktop viewport, against its own server', async () => {
+    delete process.env.CI;
+    const config = await loadPlaywright();
+    const projects = (config.projects ?? []).map((project) => ({
+      name: project.name,
+      testDir: project.testDir,
+      engine: project.use?.defaultBrowserType,
+      viewport: project.use?.viewport,
+      baseURL: project.use?.baseURL,
+      app: (project.use as { app?: unknown } | undefined)?.app,
+    }));
+    expect(projects).toEqual(
+      servers.flatMap(({ app, port }) =>
+        (['chromium', 'webkit'] as const).flatMap((engine) =>
+          [
+            { name: 'phone', viewport: { width: 390, height: 844 } },
+            { name: 'desktop', viewport: { width: 1280, height: 800 } },
+          ].map(({ name, viewport }) => ({
+            name: `${app}-${engine}-${name}`,
+            testDir: `e2e/${app}`,
+            engine,
+            viewport,
+            baseURL: `http://localhost:${port}`,
+            app,
+          })),
+        ),
+      ),
+    );
   });
 });

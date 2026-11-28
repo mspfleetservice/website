@@ -1,24 +1,17 @@
 /**
- * /admin/, the customer list and "Add customer" (section 6.5 of the portal
- * specification): every state and text, the field errors and where focus
- * goes, the keyboard, against the built site and the fake API.
+ * The admin app's root, https://{AdminDomain}/, the customer list and "Add
+ * customer" (section 6.5 of the portal specification): every state and text,
+ * the field errors and where focus goes, and the keyboard, against the built
+ * app and the fake API. Sign-out and the shell are in pages.spec.ts.
  */
-import type { AdminCustomersResponse, MeResponse } from '../api/src/contract.ts';
-import { business } from '../src/data/business.ts';
-import {
-  adminMe,
-  created,
-  customerMe,
-  customerPage,
-  customers,
-  customersBody,
-  ids,
-  logoutBody,
-  newCustomer,
-  noCustomers,
-} from './fixtures/data.ts';
-import { created as answer201, deferred, errors, fail, noAnswer, ok, stubPage, type Reply } from './fixtures/fake-api.ts';
-import { expect, expectFocusedInView, focusOrder, recordStatus, scrollUnderHeader, siteOrigin, tabKey, test } from './fixtures/test.ts';
+import type { AdminCustomersResponse, MeResponse } from '../../api/src/contract.ts';
+import { business } from '../../src/data/business.ts';
+import { adminMe, created, customerMe, customerPage, customers, customersBody, ids, newCustomer, noCustomers } from '../fixtures/data.ts';
+import { created as answer201, deferred, errors, fail, noAnswer, ok, stubPage, type Reply } from '../fixtures/fake-api.ts';
+import { originOf } from '../fixtures/servers.ts';
+import { expect, expectFocusedInView, focusOrder, recordStatus, scrollOutOfView, shortenWindow, tabKey, test } from '../fixtures/test.ts';
+
+const adminOrigin = originOf('admin');
 
 const text = {
   title: `Customers | ${business.name}`,
@@ -57,14 +50,14 @@ const loginText = {
   [ids.fir]: 'Unknown',
 } as const;
 
-test.describe('/admin/', () => {
+test.describe('the customer list, /', () => {
   test('says it is loading, then shows the session line and one row per customer', async ({ page, api }) => {
     const gate = deferred();
     api.on('GET /api/me', ok(adminMe)).on('GET /api/admin/customers', async () => {
       await gate.promise;
       return ok(customersBody);
     });
-    await page.goto('/admin/');
+    await page.goto('/');
     await expect(page).toHaveTitle(text.title);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Customers');
     const status = page.locator('#status');
@@ -76,6 +69,7 @@ test.describe('/admin/', () => {
 
     gate.release();
     await expect(page.locator('#session-name')).toHaveText('Signed in as staff@example.com');
+    await expect(page.locator('#sign-out')).toHaveText('Sign out');
     await expect(status).toBeEmpty();
     const table = page.locator('#customers-table');
     await expect(table.locator('caption')).toHaveText('Customers');
@@ -89,7 +83,8 @@ test.describe('/admin/', () => {
       await expect(row.locator('td').nth(2)).toHaveText(customer.email);
       await expect(row.locator('td').nth(3)).toHaveText(loginText[customer.id]);
       const open = row.getByRole('link', { name: `Open ${customer.companyName}`, exact: true });
-      await expect(open).toHaveAttribute('href', `/admin/customer/?id=${customer.id}`);
+      // A page of the same app, from the app's root (section 6.5).
+      await expect(open).toHaveAttribute('href', `/customer/?id=${customer.id}`);
       expect(await open.evaluate((element) => element.firstChild?.textContent)).toBe('Open');
     }
     await expect(page.locator('#customers-empty')).toBeHidden();
@@ -98,20 +93,21 @@ test.describe('/admin/', () => {
     await expect(page.locator('#add-submit')).toHaveText(text.submit);
     const [call] = api.callsTo('GET /api/admin/customers');
     expect(call?.headers['x-portal-request']).toBe('1');
+    expect(call?.headers['origin']).toBe(adminOrigin);
   });
 
   test('"Open" goes to the customer\'s page', async ({ page, api }) => {
     api.on('GET /api/me', ok(adminMe)).on('GET /api/admin/customers', ok(customersBody));
     api.on('GET /api/admin/customers/{customerId}', ok({ customer: customers.alder, receipts: [] }));
-    await page.goto('/admin/');
+    await page.goto('/');
     await page.getByRole('link', { name: 'Open Alder Freight', exact: true }).click();
-    await expect(page).toHaveURL(`/admin/customer/?id=${ids.alder}`);
+    await expect(page).toHaveURL(`${adminOrigin}/customer/?id=${ids.alder}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Alder Freight');
   });
 
   test('says when there are no customers yet', async ({ page, api }) => {
     api.on('GET /api/me', ok(adminMe)).on('GET /api/admin/customers', ok(noCustomers));
-    await page.goto('/admin/');
+    await page.goto('/');
     await expect(page.locator('#customers-empty')).toHaveText(text.empty);
     await expect(page.locator('#customers-empty')).toBeVisible();
     await expect(page.locator('#customers-table')).toBeHidden();
@@ -127,7 +123,7 @@ test.describe('/admin/', () => {
       const shown = await recordStatus(page);
       api.on('GET /api/me', me).on('GET /api/admin/customers', list);
       api.on('GET /api/auth/admin/login', stubPage('Staff sign in'));
-      await page.goto('/admin/');
+      await page.goto('/');
       await expect(page).toHaveURL(`${apiOrigin}/api/auth/admin/login`);
       await expect.poll(() => shown).toEqual([text.loading]);
       expect(api.callsTo('GET /api/auth/admin/login')[0]?.navigation).toBe(true);
@@ -141,7 +137,7 @@ test.describe('/admin/', () => {
     test(`says the customers could not load after ${name}, and "Try again" loads them`, async ({ page, api }) => {
       let calls = 0;
       api.on('GET /api/me', ok(adminMe)).on('GET /api/admin/customers', () => (++calls === 1 ? reply : ok(customersBody)));
-      await page.goto('/admin/');
+      await page.goto('/');
       const alert = page.locator('#alert');
       await expect(alert).toHaveText(text.loadFailed);
       // A failure stands on a 3px rule (section 6.2).
@@ -157,43 +153,18 @@ test.describe('/admin/', () => {
 
   test('keeps focus on "Try again" when the load fails again', async ({ page, api }) => {
     api.on('GET /api/me', ok(adminMe)).on('GET /api/admin/customers', fail(errors.server));
-    await page.goto('/admin/');
+    await page.goto('/');
     const retry = page.locator('#retry');
     await retry.click();
     await expect(page.locator('#alert')).toHaveText(text.loadFailed);
     await expect(retry).toBeFocused();
   });
 
-  test('"Sign out" says it is signing out, ends the session through managed login, and lands on /signed-out/', async ({ page, api }) => {
-    const gate = deferred();
-    api.on('GET /api/me', ok(adminMe)).on('GET /api/admin/customers', ok(customersBody));
-    api.on('POST /api/auth/logout', async () => {
-      await gate.promise;
-      return ok(logoutBody(api.managedLogoutUrl));
-    });
-    await page.goto('/admin/');
-    const signOut = page.locator('#sign-out');
-    await expect(signOut).toHaveText('Sign out');
-    await signOut.click();
-    await expect(signOut).toHaveText('Signing out…');
-    await expect(signOut).toBeDisabled();
-    expect(api.managedLogouts).toEqual([]);
-    gate.release();
-    await expect(page).toHaveURL(`${siteOrigin}/signed-out/`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('You are signed out.');
-    // The page went to the location the API answered, the managed-login logout, once (section 5.5).
-    expect(api.managedLogouts.map(({ navigation }) => navigation)).toEqual([true]);
-    const [call] = api.callsTo('POST /api/auth/logout');
-    expect(call?.json).toEqual({});
-    expect(call?.headers['content-type']).toBe('application/json');
-    expect(call?.headers['x-portal-request']).toBe('1');
-  });
-
-  test('works from the keyboard: the skip link, Sign out, each customer\'s "Open" in table order, then the form; Enter on "Open" opens the customer', async ({ page, api, browserName }) => {
+  test('works from the keyboard: after the skip link, each customer\'s "Open" in table order, then the form; Enter on "Open" opens the customer', async ({ page, api, browserName }) => {
     const last = customers.fir;
     api.on('GET /api/me', ok(adminMe)).on('GET /api/admin/customers', ok(customersBody));
     api.on('GET /api/admin/customers/{customerId}', ok(customerPage(last)));
-    await page.goto('/admin/');
+    await page.goto('/');
     await expect(page.locator('#customers-table tbody tr')).toHaveCount(customersBody.customers.length);
     expect(customersBody.customers.at(-1)).toBe(last);
     const tab = tabKey(browserName);
@@ -202,7 +173,6 @@ test.describe('/admin/', () => {
     await page.keyboard.press('Enter');
     const form = fields.map(({ id }) => `#${id}`);
     expect(await focusOrder(page, tab, '#add-submit')).toEqual([
-      '#sign-out',
       ...customersBody.customers.map(({ companyName }) => `a: Open ${companyName}`),
       ...form,
       '#add-submit',
@@ -210,7 +180,7 @@ test.describe('/admin/', () => {
     // Back through the form to the last customer's "Open", which Enter follows.
     expect(await focusOrder(page, `Shift+${tab}`, `a: Open ${last.companyName}`)).toEqual([...[...form].reverse(), `a: Open ${last.companyName}`]);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(`/admin/customer/?id=${last.id}`);
+    await expect(page).toHaveURL(`${adminOrigin}/customer/?id=${last.id}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(last.companyName);
     expect(api.callsTo('GET /api/admin/customers/{customerId}')[0]?.params).toEqual({ customerId: last.id });
   });
@@ -230,7 +200,7 @@ test.describe('/admin/', () => {
         await gate.promise;
         return answer201(created);
       });
-      await page.goto('/admin/');
+      await page.goto('/');
       await expect(page.locator('#customers-table tbody tr')).toHaveCount(customersBody.customers.length);
       for (const { label, name } of fields) await page.getByLabel(label, { exact: true }).fill(newCustomer[name]);
       const submit = page.locator('#add-submit');
@@ -257,7 +227,7 @@ test.describe('/admin/', () => {
       expect(api.callsTo('GET /api/admin/customers')).toHaveLength(2);
     });
 
-    test('shows each field error the API names, and brings the first field in error into view below the header', async ({ page, api }) => {
+    test('shows each field error the API names, and moves focus to the first field in error, wholly in view', async ({ page, api, browserName }) => {
       let posts = 0;
       api.on('GET /api/admin/customers', ok(customersBody));
       api.on('POST /api/admin/customers', () =>
@@ -269,16 +239,18 @@ test.describe('/admin/', () => {
             })
           : answer201(created),
       );
-      await page.goto('/admin/');
+      await page.goto('/');
       await expect(page.locator('#customers-table tbody tr')).toHaveCount(customersBody.customers.length);
       await page.locator('#company-name').fill('Dogwood Lines');
       await page.locator('#email').fill('devon');
       await page.locator('#phone').fill('12');
-      await scrollUnderHeader(page.locator('#contact-name'));
+      await shortenWindow(page);
+      await scrollOutOfView(page.locator('#contact-name'));
       await page.locator('#add-submit').evaluate((button) => button.focus({ preventScroll: true }));
       await page.keyboard.press('Enter');
 
-      await expectFocusedInView(page.locator('#contact-name'));
+      // The page's script moves focus and scrolls, so the field must be wholly in view.
+      await expectFocusedInView(page.locator('#contact-name'), { by: 'script', browserName });
       for (const { id, name } of fields) {
         const input = page.locator(`#${id}`);
         const error = page.locator(`#${id}-error`);
@@ -309,18 +281,18 @@ test.describe('/admin/', () => {
       }
     });
 
-    test('shows email_in_use as the Email field\'s error, sent with Enter from a field', async ({ page, api }) => {
+    test('shows email_in_use as the Email field\'s error, sent with Enter from a field', async ({ page, api, browserName }) => {
       api.on('GET /api/admin/customers', ok(customersBody));
       api.on(
         'POST /api/admin/customers',
         fail({ code: 'conflict', reason: 'email_in_use', message: 'A login with this email already exists.' }),
       );
-      await page.goto('/admin/');
+      await page.goto('/');
       for (const { label, name } of fields) await page.getByLabel(label, { exact: true }).fill(newCustomer[name]);
       await page.locator('#phone').press('Enter');
       await expect(page.locator('#email-error')).toHaveText(`Error: ${text.emailInUse}`);
       await expect(page.locator('#email')).toHaveAttribute('aria-invalid', 'true');
-      await expectFocusedInView(page.locator('#email'));
+      await expectFocusedInView(page.locator('#email'), { by: 'script', browserName });
       await expect(page.locator('#company-name-error')).toBeHidden();
       await expect(page.locator('#status')).toBeEmpty();
       expect(api.callsTo('POST /api/admin/customers')).toHaveLength(1);
@@ -332,7 +304,7 @@ test.describe('/admin/', () => {
     ] as const) {
       test(`says the customer could not be added after ${name}`, async ({ page, api }) => {
         api.on('GET /api/admin/customers', ok(customersBody)).on('POST /api/admin/customers', reply);
-        await page.goto('/admin/');
+        await page.goto('/');
         for (const { label, name: field } of fields) await page.getByLabel(label, { exact: true }).fill(newCustomer[field]);
         await page.locator('#add-submit').click();
         await expect(page.locator('#alert')).toHaveText(text.addFailed);
@@ -346,25 +318,31 @@ test.describe('/admin/', () => {
     test('goes to the staff sign-in when the session has ended', async ({ page, api, apiOrigin }) => {
       api.on('GET /api/admin/customers', ok(customersBody)).on('POST /api/admin/customers', fail(errors.signedOut));
       api.on('GET /api/auth/admin/login', stubPage('Staff sign in'));
-      await page.goto('/admin/');
+      await page.goto('/');
       for (const { label, name } of fields) await page.getByLabel(label, { exact: true }).fill(newCustomer[name]);
       await page.locator('#add-submit').click();
       await expect(page).toHaveURL(`${apiOrigin}/api/auth/admin/login`);
     });
 
-    test('works from the keyboard alone, field by field in order', async ({ page, api, browserName }) => {
+    test('works from the keyboard alone, field by field in order, each field in view as Tab reaches it', async ({ page, api, browserName }) => {
       api.on('GET /api/admin/customers', ok(customersBody)).on('POST /api/admin/customers', answer201(created));
-      await page.goto('/admin/');
+      await page.goto('/');
       await expect(page.locator('#customers-table tbody tr')).toHaveCount(customersBody.customers.length);
       const tab = tabKey(browserName);
+      // A short window, so each Tab has to bring the next field into view.
+      await shortenWindow(page);
       await page.locator('#company-name').focus();
       for (const [index, { id, name }] of fields.entries()) {
-        await expect(page.locator(`#${id}`)).toBeFocused();
+        const input = page.locator(`#${id}`);
+        await expect(input).toBeFocused();
+        // The browser moved focus here with Tab: WebKit may leave the field's lower border just under the window's edge.
+        if (index > 0) await expectFocusedInView(input, { by: 'tab', browserName });
         await page.keyboard.type(newCustomer[name]);
         if (index < fields.length - 1) await page.keyboard.press(tab);
       }
       await page.keyboard.press(tab);
       await expect(page.locator('#add-submit')).toBeFocused();
+      await expectFocusedInView(page.locator('#add-submit'), { by: 'tab', browserName });
       await page.keyboard.press('Enter');
       await expect(page.locator('#status')).toHaveText(text.added);
       expect(api.callsTo('POST /api/admin/customers')[0]?.json).toEqual(newCustomer);

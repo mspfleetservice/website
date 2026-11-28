@@ -1,0 +1,40 @@
+# The site-login stack (section 8.3 of the portal specification), made by hand
+# in each account after site-domain, once both app hosts resolve: the custom
+# login domain of each user pool, under its app's host. Cognito needs the
+# parent of a custom domain to resolve, which happens only after the app
+# host's DNS record exists, so these are a stack of their own, one step later.
+# Made in a developer session, so site-cfn never needs the CloudFront action
+# that a custom domain uses. A source with render tokens: `pnpm render` writes
+# the deployable copy of each environment to infra/build/<env>/login.yaml.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The custom login domains of the two user pools.
+
+Resources:
+  # Domain is the fully qualified host and never changes: another name would
+  # replace the resource.
+  CustomerLoginDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !ImportValue site-app-CustomerUserPoolId
+      Domain: @@CUSTOMER_LOGIN_HOST@@
+      CustomDomainConfig:
+        CertificateArn: !ImportValue site-identity-PortalCertificateArn
+        SecurityPolicy: TLS_V1_2_2021
+      ManagedLoginVersion: 2
+
+  AdminLoginDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !ImportValue site-app-AdminUserPoolId
+      Domain: @@ADMIN_LOGIN_HOST@@
+      CustomDomainConfig:
+        CertificateArn: !ImportValue site-identity-AdminCertificateArn
+        SecurityPolicy: TLS_V1_2_2021
+      ManagedLoginVersion: 2
+
+# The CloudFront name that the CNAME of each login host points to.
+Outputs:
+  CustomerLoginTarget:
+    Value: !GetAtt CustomerLoginDomain.CloudFrontDistribution
+  AdminLoginTarget:
+    Value: !GetAtt AdminLoginDomain.CloudFrontDistribution

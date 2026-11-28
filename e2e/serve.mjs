@@ -16,10 +16,10 @@
  * - a path with no file with that app's 404.html and status 404;
  * - every answer with that app's custom headers of section 8.4: the security
  *   headers on every path; Strict-Transport-Security with includeSubDomains
- *   for the two apps and without it for the site; X-Robots-Tag on every
- *   answer of the two apps, and on the site's only in an environment that is
- *   not indexed; and Cache-Control on a 200 answer under /_astro/ only, as
- *   Amplify applies a Cache-Control custom header to 200 answers only.
+ *   for all three apps; X-Robots-Tag on every answer of the two apps, and on
+ *   the site's only in an environment that is not indexed; and Cache-Control
+ *   on a 200 answer under /_astro/ only, as Amplify applies a Cache-Control
+ *   custom header to 200 answers only.
  * The msp-prod rule from www.{SiteDomain} to {SiteDomain} matches a host
  * name, which a server on localhost never receives, so it is not served here.
  *
@@ -98,7 +98,7 @@ const env = await builtEnvironment();
 
 /** The custom headers of section 8.4 that apply to every path of this app. */
 const everyPath = {
-  'Strict-Transport-Security': app === 'site' ? 'max-age=31536000' : 'max-age=31536000; includeSubDomains',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "frame-ancestors 'none'",

@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { business } from '../../src/data/business.ts';
 import { SITE_ENV_DIR, SITE_ENV_NAMES, readSharedEnv, readSiteEnv, type SiteEnvName } from '../../src/lib/site-env.ts';
@@ -19,11 +21,32 @@ beforeAll(async () => {
 const shared = readSharedEnv();
 const other = (name: SiteEnvName): SiteEnvName => (name === 'msp-dev' ? 'msp-prod' : 'msp-dev');
 
-/** The certificate names of section 8.1, written out. */
-const CERTIFICATE_NAMES: Record<SiteEnvName, string[]> = {
-  'msp-prod': ['mspfleetservice.com', 'www.mspfleetservice.com', 'api.mspfleetservice.com'],
-  'msp-dev': ['dev.mspfleetservice.com', 'api.dev.mspfleetservice.com'],
+/** The fixture folders of environment files, with and without the login prefixes. */
+const FIXTURE_ENV_DIR = fileURLToPath(new URL('./fixtures/env/', import.meta.url));
+
+/** The three certificates' names of section 8.1, by token, written out. */
+const CERTIFICATE_NAMES: Record<SiteEnvName, Record<string, string[]>> = {
+  'msp-prod': {
+    CERTIFICATE_NAMES: ['mspfleetservice.com', 'www.mspfleetservice.com', 'api.mspfleetservice.com'],
+    PORTAL_CERTIFICATE_NAMES: ['portal.mspfleetservice.com', 'auth.portal.mspfleetservice.com'],
+    ADMIN_CERTIFICATE_NAMES: ['admin.mspfleetservice.com', 'auth.admin.mspfleetservice.com'],
+  },
+  'msp-dev': {
+    CERTIFICATE_NAMES: ['dev.mspfleetservice.com', 'api.dev.mspfleetservice.com'],
+    PORTAL_CERTIFICATE_NAMES: ['portal.dev.mspfleetservice.com', 'auth.portal.dev.mspfleetservice.com'],
+    ADMIN_CERTIFICATE_NAMES: ['admin.dev.mspfleetservice.com', 'auth.admin.dev.mspfleetservice.com'],
+  },
 };
+
+/** The logical ID of each certificate token's resource in identity.yaml. */
+const CERTIFICATE_IDS: Record<string, string> = {
+  CERTIFICATE_NAMES: 'Certificate',
+  PORTAL_CERTIFICATE_NAMES: 'PortalCertificate',
+  ADMIN_CERTIFICATE_NAMES: 'AdminCertificate',
+};
+
+/** Strict-Transport-Security of all three apps in both environments (section 8.4, Q6 decided). */
+const HSTS = 'max-age=31536000; includeSubDomains';
 
 /** The sender of each environment's invitations (section 9.1), written out. */
 const MAIL_FROM: Record<SiteEnvName, string> = {
@@ -31,17 +54,17 @@ const MAIL_FROM: Record<SiteEnvName, string> = {
   'msp-dev': `${business.name} <service@dev.mspfleetservice.com>`,
 };
 
-/** The four invitation texts of section 8.4 for one site host. */
-const invitationTexts = (siteDomain: string) => ({
+/** The four invitation texts of section 8.4 for one environment's app hosts. */
+const invitationTexts = (portalDomain: string, adminDomain: string) => ({
   customerSubject: `Your receipts login for ${business.name}`,
   customerMessage:
     `Hello. ${business.name} has set up a login for your company so you can see your repair receipts online. ` +
-    `Go to https://${siteDomain}/portal/ and sign in with this email: {username} and this temporary password: {####}. ` +
+    `Go to https://${portalDomain}/ and sign in with this email: {username} and this temporary password: {####}. ` +
     'You will choose your own password the first time you sign in. The temporary password works for 7 days. ' +
     `If it has expired, call us at ${business.phone.display} and we will send a new one.`,
   adminSubject: `Your staff login for the ${business.name} website`,
   adminMessage:
-    `Go to https://${siteDomain}/admin/ and sign in with {username} and the temporary password {####}. ` +
+    `Go to https://${adminDomain}/ and sign in with {username} and the temporary password {####}. ` +
     'You will set a new password and add an authenticator app.',
 });
 
@@ -57,16 +80,18 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
     }
   });
 
-  it('writes the invitation texts of section 8.4 with this environment host', () => {
-    const texts = invitationTexts(env.siteDomain);
+  it('writes the invitation texts of section 8.4 with this environment app hosts', () => {
+    const texts = invitationTexts(env.portalDomain, env.adminDomain);
     const [customer, admin] = pools().map((pool) => pool.AdminCreateUserConfig.InviteMessageTemplate);
     expect(customer).toEqual({ EmailSubject: texts.customerSubject, EmailMessage: texts.customerMessage });
     expect(admin).toEqual({ EmailSubject: texts.adminSubject, EmailMessage: texts.adminMessage });
-    for (const [message, page] of [
-      [customer.EmailMessage, 'portal'],
-      [admin.EmailMessage, 'admin'],
+    for (const [message, host] of [
+      [customer.EmailMessage, env.portalDomain],
+      [admin.EmailMessage, env.adminDomain],
     ]) {
-      expect(message).toContain(`https://${env.siteDomain}/${page}/`);
+      expect(message).toContain(`https://${host}/`);
+      expect(message).not.toContain(`${env.siteDomain}/portal`);
+      expect(message).not.toContain('/admin/');
       expect(message).toContain('{username}');
       expect(message).toContain('{####}');
     }
@@ -75,24 +100,33 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
     expect(admin.EmailSubject).toContain(business.name);
   });
 
-  it('puts the callback URLs on the API host and the logout URLs on the site host', () => {
-    for (const [id, kind] of [
-      ['CustomerClient', 'customer'],
-      ['AdminClient', 'admin'],
+  it('puts the callback URLs on the API host and each client logout URLs on its own app host', () => {
+    for (const [id, kind, host] of [
+      ['CustomerClient', 'customer', env.portalDomain],
+      ['AdminClient', 'admin', env.adminDomain],
     ] as const) {
       const client = resource(app(), id).Properties;
       expect(client.CallbackURLs).toEqual([`https://${env.apiDomain}/api/auth/${kind}/callback`]);
-      expect(client.LogoutURLs).toEqual([
-        `https://${env.siteDomain}/signed-out/`,
-        `https://${env.siteDomain}/signed-out/no-access/`,
-      ]);
+      expect(client.LogoutURLs).toEqual([`https://${host}/signed-out/`, `https://${host}/signed-out/no-access/`]);
     }
   });
 
-  it('names exactly the certificate hosts of section 8.1', () => {
-    const certificate = resource(rendered[envName].templates.identity.doc, 'Certificate').Properties;
-    expect([certificate.DomainName, ...certificate.SubjectAlternativeNames]).toEqual(CERTIFICATE_NAMES[envName]);
-    expect(tokenValues(env, shared).CERTIFICATE_NAMES).toEqual(CERTIFICATE_NAMES[envName]);
+  it('names exactly the hosts of the three certificates of section 8.1', () => {
+    const values = tokenValues(env, shared);
+    for (const [token, names] of Object.entries(CERTIFICATE_NAMES[envName])) {
+      const certificate = resource(rendered[envName].templates.identity.doc, CERTIFICATE_IDS[token] as string).Properties;
+      expect([certificate.DomainName, ...certificate.SubjectAlternativeNames], token).toEqual(names);
+      expect(values[token], token).toEqual(names);
+    }
+  });
+
+  it('sends Strict-Transport-Security with includeSubDomains from the site, the portal and the admin app', () => {
+    for (const id of ['AmplifyApp', 'PortalApp', 'AdminApp']) {
+      const [everyPath] = parse(resource(app(), id).Properties.CustomHeaders).customHeaders;
+      expect(everyPath.pattern).toBe('**');
+      const hsts = everyPath.headers.filter((entry: { key: string }) => entry.key === 'Strict-Transport-Security');
+      expect(hsts, id).toEqual([{ key: 'Strict-Transport-Security', value: HSTS }]);
+    }
   });
 
   it('trusts only the deploy job of this environment and alerts its own address', () => {
@@ -111,6 +145,10 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
       theirs.accountId,
       theirs.siteDomain,
       theirs.apiDomain,
+      theirs.portalDomain,
+      theirs.adminDomain,
+      theirs.customerLoginDomain,
+      theirs.adminLoginDomain,
       theirs.alertEmail,
       theirs.mailDomain,
       ...[theirs.customerLoginPrefix, theirs.adminLoginPrefix].filter((prefix) => prefix !== undefined),
@@ -150,8 +188,78 @@ describe('the environment differences', () => {
   });
 });
 
+/** The login hosts of the fixture environment files, written out. */
+const FIXTURE_LOGIN = {
+  'with-prefixes': {
+    'msp-dev': {
+      prefixes: ['brakes-test-customers', 'brakes-test-staff'],
+      apiHosts: ['brakes-test-customers.auth.us-east-1.amazoncognito.com', 'brakes-test-staff.auth.us-east-1.amazoncognito.com'],
+      customHosts: ['auth.portal.test.brakes.example', 'auth.admin.test.brakes.example'],
+    },
+    'msp-prod': {
+      prefixes: ['brakes-customers', 'brakes-staff'],
+      apiHosts: ['brakes-customers.auth.us-east-1.amazoncognito.com', 'brakes-staff.auth.us-east-1.amazoncognito.com'],
+      customHosts: ['auth.portal.brakes.example', 'auth.admin.brakes.example'],
+    },
+  },
+  'without-prefixes': {
+    'msp-dev': {
+      prefixes: [],
+      apiHosts: ['auth.portal.test.brakes.example', 'auth.admin.test.brakes.example'],
+      customHosts: ['auth.portal.test.brakes.example', 'auth.admin.test.brakes.example'],
+    },
+    'msp-prod': {
+      prefixes: [],
+      apiHosts: ['auth.portal.brakes.example', 'auth.admin.brakes.example'],
+      customHosts: ['auth.portal.brakes.example', 'auth.admin.brakes.example'],
+    },
+  },
+} as const satisfies Record<string, Record<SiteEnvName, { prefixes: readonly string[]; apiHosts: readonly string[]; customHosts: readonly string[] }>>;
+
+describe.each(Object.keys(FIXTURE_LOGIN) as (keyof typeof FIXTURE_LOGIN)[])(
+  'the login switch, with the fixture environment files %s',
+  (folder) => {
+    let fixture: Record<SiteEnvName, EnvTemplates>;
+    beforeAll(async () => {
+      fixture = await loadTemplates('', join(FIXTURE_ENV_DIR, folder));
+    });
+
+    it.each(SITE_ENV_NAMES)('sends the API of %s to the expected login hosts, with or without the prefix domains', (envName) => {
+      const expected = FIXTURE_LOGIN[folder][envName];
+      const { env, templates } = fixture[envName];
+      expect([env.customerLoginPrefix, env.adminLoginPrefix].filter((prefix) => prefix !== undefined)).toEqual(
+        expected.prefixes,
+      );
+      const variables = templates.app.doc.Globals.Function.Environment.Variables;
+      expect([variables.CUSTOMER_LOGIN_DOMAIN, variables.ADMIN_LOGIN_DOMAIN]).toEqual(expected.apiHosts);
+      const prefixDomains = Object.fromEntries(resourcesOfType(templates.app.doc, 'AWS::Cognito::UserPoolDomain'));
+      const [customerPrefix, adminPrefix] = expected.prefixes;
+      expect(prefixDomains).toEqual(
+        customerPrefix === undefined
+          ? {}
+          : {
+              CustomerUserPoolDomain: {
+                Type: 'AWS::Cognito::UserPoolDomain',
+                Properties: { UserPoolId: { Ref: 'CustomerUserPool' }, Domain: customerPrefix, ManagedLoginVersion: 2 },
+              },
+              AdminUserPoolDomain: {
+                Type: 'AWS::Cognito::UserPoolDomain',
+                Properties: { UserPoolId: { Ref: 'AdminUserPool' }, Domain: adminPrefix, ManagedLoginVersion: 2 },
+              },
+            },
+      );
+      // The custom login domains are in site-login whether or not the prefixes are.
+      const login = templates.login.doc.Resources;
+      expect([login.CustomerLoginDomain.Properties.Domain, login.AdminLoginDomain.Properties.Domain]).toEqual(
+        expected.customHosts,
+      );
+      for (const name of TEMPLATE_NAMES) expect(templates[name].text, name).not.toContain('@@');
+    });
+  },
+);
+
 describe('render errors', () => {
-  /** A source folder with the four templates, plain unless given, and an environment folder. */
+  /** A source folder with the five templates, plain unless given, and an environment folder. */
   async function fixture(
     sources: Partial<Record<TemplateName, string>>,
     prodChanges: Record<string, unknown> = {},
@@ -180,7 +288,7 @@ describe('render errors', () => {
     expect(existsSync(outDir)).toBe(false);
   });
 
-  it('gives an environment without the login prefixes no prefix and no login domain, and fails on their tokens', async () => {
+  it('gives an environment without the login prefixes no prefix, no prefix domain and the custom login hosts, and fails on the prefix tokens', async () => {
     const { outDir, ...options } = await fixture(
       { app: 'Resources:\n  Domain: @@CUSTOMER_LOGIN_PREFIX@@\n' },
       { customerLoginPrefix: undefined, adminLoginPrefix: undefined },
@@ -189,10 +297,12 @@ describe('render errors', () => {
       'msp-prod: app.yaml line 2: the token @@CUSTOMER_LOGIN_PREFIX@@ has no value',
     );
     expect(existsSync(outDir)).toBe(false);
-    const values = tokenValues(readSiteEnv('msp-prod', options.envDir), shared);
-    for (const key of ['CUSTOMER_LOGIN_PREFIX', 'ADMIN_LOGIN_PREFIX', 'CUSTOMER_LOGIN_DOMAIN', 'ADMIN_LOGIN_DOMAIN']) {
-      expect(values[key], key).toBeUndefined();
-    }
+    const env = readSiteEnv('msp-prod', options.envDir);
+    const values = tokenValues(env, shared);
+    for (const key of ['CUSTOMER_LOGIN_PREFIX', 'ADMIN_LOGIN_PREFIX']) expect(values[key], key).toBeUndefined();
+    expect(values.LOGIN_PREFIX_DOMAINS).toEqual({});
+    expect([values.CUSTOMER_LOGIN_DOMAIN, values.ADMIN_LOGIN_DOMAIN]).toEqual([env.customerLoginDomain, env.adminLoginDomain]);
+    expect([values.CUSTOMER_LOGIN_HOST, values.ADMIN_LOGIN_HOST]).toEqual([env.customerLoginDomain, env.adminLoginDomain]);
   });
 
   it('fails on an "@@" left in the output, naming the line', async () => {
@@ -276,7 +386,7 @@ describe('render output', () => {
     for (const name of TEMPLATE_NAMES) {
       await writeFile(
         join(sourceDir, `${name}.yaml`),
-        `Origin: @@SITE_ORIGIN@@\nOrigins:\n  - @@CORS_ORIGINS@@\nResources:\n  @@SES_TEST_RECIPIENTS@@\n`,
+        `Origin: @@PORTAL_ORIGIN@@\nOrigins:\n  - @@CORS_ORIGINS@@\nResources:\n  @@SES_TEST_RECIPIENTS@@\n`,
       );
     }
     const outDir = join(dir, 'out');
@@ -289,16 +399,20 @@ describe('render output', () => {
     }
     const dev = await readFile(join(outDir, 'msp-dev', 'app.yaml'), 'utf8');
     expect(dev).toBe(
-      'Origin: "https://dev.mspfleetservice.com"\nOrigins:\n  - ["https://dev.mspfleetservice.com"]\nResources:\n' +
+      'Origin: "https://portal.dev.mspfleetservice.com"\nOrigins:\n' +
+        '  - ["https://portal.dev.mspfleetservice.com","https://admin.dev.mspfleetservice.com"]\nResources:\n' +
         '  TestRecipientDeveloper: {"Type":"AWS::SES::EmailIdentity","Properties":{"EmailIdentity":"developer@mspfleetservice.com"}}\n' +
         '  TestRecipientAwsDev: {"Type":"AWS::SES::EmailIdentity","Properties":{"EmailIdentity":"aws-dev@mspfleetservice.com"}}\n' +
         '  TestRecipientAdmin: {"Type":"AWS::SES::EmailIdentity","Properties":{"EmailIdentity":"admin@mspfleetservice.com"}}\n',
     );
     const prod = await readFile(join(outDir, 'msp-prod', 'app.yaml'), 'utf8');
-    expect(prod).toBe('Origin: "https://mspfleetservice.com"\nOrigins:\n  - ["https://mspfleetservice.com"]\nResources:\n');
+    expect(prod).toBe(
+      'Origin: "https://portal.mspfleetservice.com"\nOrigins:\n' +
+        '  - ["https://portal.mspfleetservice.com","https://admin.mspfleetservice.com"]\nResources:\n',
+    );
     expect(parseTemplate(prod)).toEqual({
-      Origin: 'https://mspfleetservice.com',
-      Origins: [['https://mspfleetservice.com']],
+      Origin: 'https://portal.mspfleetservice.com',
+      Origins: [['https://portal.mspfleetservice.com', 'https://admin.mspfleetservice.com']],
       Resources: null,
     });
   });
@@ -312,19 +426,19 @@ describe('render output', () => {
     expect(() => parseTemplate('A: !NoSuchFunction x\n')).toThrow();
   });
 
-  it('reads the four sources from infra/', () => {
+  it('reads the five sources from infra/', () => {
     expect(relative(process.cwd(), SOURCE_DIR)).toBe('infra');
-    expect(TEMPLATE_NAMES).toEqual(['bootstrap', 'identity', 'app', 'domain']);
+    expect(TEMPLATE_NAMES).toEqual(['bootstrap', 'identity', 'app', 'domain', 'login']);
   });
 
   it('builds the custom headers of section 8.4 as Amplify custom-header YAML', () => {
-    const headers = (searchIndexing: boolean) =>
+    const headers = (noindex: boolean) =>
       [
         'customHeaders:',
         "  - pattern: '**'",
         '    headers:',
         '      - key: Strict-Transport-Security',
-        '        value: max-age=31536000',
+        '        value: max-age=31536000; includeSubDomains',
         '      - key: X-Content-Type-Options',
         '        value: nosniff',
         '      - key: X-Frame-Options',
@@ -333,7 +447,7 @@ describe('render output', () => {
         `        value: "frame-ancestors 'none'"`,
         '      - key: Referrer-Policy',
         '        value: strict-origin-when-cross-origin',
-        ...(searchIndexing ? [] : ['      - key: X-Robots-Tag', '        value: noindex']),
+        ...(noindex ? ['      - key: X-Robots-Tag', '        value: noindex'] : []),
         "  - pattern: '_astro/**'",
         '    headers:',
         '      - key: Cache-Control',
@@ -342,7 +456,11 @@ describe('render output', () => {
       ].join('\n');
     for (const envName of SITE_ENV_NAMES) {
       const env = readSiteEnv(envName);
-      expect(tokenValues(env, shared).AMPLIFY_HEADERS).toBe(headers(env.searchIndexing));
+      const values = tokenValues(env, shared);
+      // The site is noindex only where search indexing is off; the two apps always (D32, D36).
+      expect(values.AMPLIFY_HEADERS, envName).toBe(headers(!env.searchIndexing));
+      expect(values.PORTAL_HEADERS, envName).toBe(headers(true));
+      expect(values.ADMIN_HEADERS, envName).toBe(headers(true));
     }
   });
 });

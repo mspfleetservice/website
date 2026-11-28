@@ -19,9 +19,9 @@ const security = {
   'referrer-policy': 'strict-origin-when-cross-origin',
 } as const;
 
-/** Strict-Transport-Security: with includeSubDomains on the two apps, without it on the site (section 8.4). */
-function hsts(app: App): string {
-  return app === 'site' ? 'max-age=31536000' : 'max-age=31536000; includeSubDomains';
+/** Strict-Transport-Security: with includeSubDomains on all three apps (section 8.4, Q6). */
+function hsts(): string {
+  return 'max-age=31536000; includeSubDomains';
 }
 
 /** X-Robots-Tag: on every answer of the two apps, and on the site's only where the environment is not indexed. */
@@ -46,7 +46,7 @@ const folders = {
 function expectAppHeaders(response: APIResponse, app: App, env: SiteEnv, label: string): void {
   const headers = response.headers();
   for (const [name, value] of Object.entries(security)) expect(headers[name], `${name} on ${label}`).toBe(value);
-  expect(headers['strict-transport-security'], `strict-transport-security on ${label}`).toBe(hsts(app));
+  expect(headers['strict-transport-security'], `strict-transport-security on ${label}`).toBe(hsts());
   expect(headers['x-robots-tag'], `x-robots-tag on ${label}`).toBe(robots(app, env));
 }
 

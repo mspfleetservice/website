@@ -1,10 +1,11 @@
 # The site-identity stack (section 8.3 of the portal specification), made by
-# hand in each account before site-app: the one certificate of the site and API
-# hosts, and the mail domain the user pools send from. A source with render
-# tokens: `pnpm render` writes the deployable copy of each environment to
+# hand in each account before site-app: the certificate of the site and API
+# hosts, one certificate for each app's host and its pool's login host, and
+# the mail domain the user pools send from. A source with render tokens:
+# `pnpm render` writes the deployable copy of each environment to
 # infra/build/<env>/identity.yaml.
 AWSTemplateFormatVersion: "2010-09-09"
-Description: The certificate of the site and API hosts, and the mail domain.
+Description: The certificates of the site, API, app and login hosts, and the mail domain.
 
 Resources:
   # No wildcard, so the two environments' certificates never overlap. Each
@@ -14,6 +15,25 @@ Resources:
     Properties:
       DomainName: @@CERTIFICATE_DOMAIN_NAME@@
       SubjectAlternativeNames: @@CERTIFICATE_ALTERNATIVE_NAMES@@
+      ValidationMethod: DNS
+
+  # The customer portal's host and the customer pool's login host (D37, D44),
+  # for the portal's Amplify domain and the custom login domain of site-login.
+  # New logical IDs, so the certificate above, which site-app and site-domain
+  # import, is never replaced.
+  PortalCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: @@PORTAL_CERTIFICATE_DOMAIN_NAME@@
+      SubjectAlternativeNames: @@PORTAL_CERTIFICATE_ALTERNATIVE_NAMES@@
+      ValidationMethod: DNS
+
+  # The admin app's host and the staff pool's login host, in the same form.
+  AdminCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: @@ADMIN_CERTIFICATE_DOMAIN_NAME@@
+      SubjectAlternativeNames: @@ADMIN_CERTIFICATE_ALTERNATIVE_NAMES@@
       ValidationMethod: DNS
 
   # The sender domain of the invitations, signed with Easy DKIM.
@@ -33,6 +53,14 @@ Outputs:
     Value: !Ref Certificate
     Export:
       Name: site-identity-CertificateArn
+  PortalCertificateArn:
+    Value: !Ref PortalCertificate
+    Export:
+      Name: site-identity-PortalCertificateArn
+  AdminCertificateArn:
+    Value: !Ref AdminCertificate
+    Export:
+      Name: site-identity-AdminCertificateArn
   EmailIdentityArn:
     Value: !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${MailDomainIdentity}
     Export:

@@ -80,6 +80,7 @@ describe('the real files', () => {
       'auth.admin.mspfleetservice.com',
     ]);
     expect([dev.customerLoginPrefix, dev.adminLoginPrefix]).toEqual(['mspfleetservice-dev-customers', 'mspfleetservice-dev-staff']);
+    expect('customerLoginPrefix' in prod || 'adminLoginPrefix' in prod).toBe(false);
     expect(dev.redirectDomains).toEqual([]);
     expect(prod.redirectDomains).toEqual([`www.${prod.siteDomain}`]);
     expect(dev.sesTestRecipients).toHaveLength(3);
@@ -141,11 +142,11 @@ describe('a copy of an environment file', () => {
     ['redirect domains that are not a list', 'msp-prod', (env) => (env['redirectDomains'] = `www.${String(env['siteDomain'])}`), 'redirectDomains'],
     ['a customer prefix that starts with a hyphen', 'msp-dev', (env) => (env['customerLoginPrefix'] = '-customers'), 'customerLoginPrefix'],
     ['a customer prefix that ends with a hyphen', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'customers-'), 'customerLoginPrefix'],
-    ['a customer prefix of 64 characters', 'msp-prod', (env) => (env['customerLoginPrefix'] = 'a'.repeat(64)), 'customerLoginPrefix'],
-    ['an empty customer prefix', 'msp-prod', (env) => (env['customerLoginPrefix'] = ''), 'customerLoginPrefix'],
+    ['a customer prefix of 64 characters', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'a'.repeat(64)), 'customerLoginPrefix'],
+    ['an empty customer prefix', 'msp-dev', (env) => (env['customerLoginPrefix'] = ''), 'customerLoginPrefix'],
     ['an admin prefix with capitals', 'msp-dev', (env) => (env['adminLoginPrefix'] = 'Staff'), 'adminLoginPrefix'],
-    ['an admin prefix with a dot', 'msp-prod', (env) => (env['adminLoginPrefix'] = 'shop.staff'), 'adminLoginPrefix'],
-    ['no admin prefix', 'msp-prod', (env) => delete env['adminLoginPrefix'], 'adminLoginPrefix'],
+    ['an admin prefix with a dot', 'msp-dev', (env) => (env['adminLoginPrefix'] = 'shop.staff'), 'adminLoginPrefix'],
+    ['no admin prefix', 'msp-dev', (env) => delete env['adminLoginPrefix'], 'adminLoginPrefix'],
     ['a customer prefix alone', 'msp-dev', (env) => delete env['adminLoginPrefix'], 'adminLoginPrefix'],
     ['an admin prefix alone', 'msp-dev', (env) => delete env['customerLoginPrefix'], 'customerLoginPrefix'],
     ['an admin prefix that is not text, alone', 'msp-prod', (env) => {
@@ -193,10 +194,10 @@ describe('a copy of an environment file', () => {
   };
 
   const accepted: [string, SiteEnvName, (env: Fields) => void][] = [
-    ['a customer prefix of 63 characters', 'msp-prod', (env) => (env['customerLoginPrefix'] = 'a'.repeat(63))],
+    ['a customer prefix of 63 characters', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'a'.repeat(63))],
     ['a customer prefix of 1 character', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'a')],
     ['an admin prefix of 63 characters with inner hyphens', 'msp-dev', (env) => (env['adminLoginPrefix'] = `s${'-'.repeat(61)}9`)],
-    ['an admin prefix of 1 digit', 'msp-prod', (env) => (env['adminLoginPrefix'] = '7')],
+    ['an admin prefix of 1 digit', 'msp-dev', (env) => (env['adminLoginPrefix'] = '7')],
     ['hyphenated site, API, redirect and mail domains', 'msp-prod', hyphenated],
     ['hyphenated site, API and mail domains, no redirect', 'msp-dev', hyphenated],
     ['no login prefixes', 'msp-dev', noPrefixes],

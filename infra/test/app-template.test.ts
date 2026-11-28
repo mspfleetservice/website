@@ -65,6 +65,38 @@ const ITEM_ACCESS: Record<string, string[]> = {
 
 const same = (a: Json, b: Json): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * The host the API sends people to for one pool (section 8.1): the prefix
+ * host while the environment file has the prefix, the custom login host once
+ * it has none.
+ */
+const loginDomain = (prefix: string | undefined, customHost: string): string =>
+  prefix === undefined ? customHost : `${prefix}.auth.${region}.amazoncognito.com`;
+
+/** The rule that answers a path with no file with /404.html (section 8.4, D43). */
+const NOT_FOUND = { Source: '/<*>', Target: '/404.html', Status: '404' };
+
+/** One Amplify custom header, as the custom-header YAML reads. */
+const header = (key: string, value: string) => ({ key, value });
+
+/** An app's custom headers of section 8.4, read from the custom-header YAML. */
+const customHeaders = (noindex: boolean) => ({
+  customHeaders: [
+    {
+      pattern: '**',
+      headers: [
+        header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains'),
+        header('X-Content-Type-Options', 'nosniff'),
+        header('X-Frame-Options', 'DENY'),
+        header('Content-Security-Policy', "frame-ancestors 'none'"),
+        header('Referrer-Policy', 'strict-origin-when-cross-origin'),
+        ...(noindex ? [header('X-Robots-Tag', 'noindex')] : []),
+      ],
+    },
+    { pattern: '_astro/**', headers: [header('Cache-Control', 'public, max-age=31536000, immutable')] },
+  ],
+});
+
 describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
   const doc = () => rendered[envName].templates.app.doc;
   const env = () => rendered[envName].env;
@@ -83,15 +115,17 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     expect(variables).toMatchObject({
       TABLE_NAME: 'site-data',
       RECEIPTS_BUCKET: { 'Fn::Sub': 'site-receipts-${AWS::AccountId}' },
-      SITE_ORIGIN: `https://${env().siteDomain}`,
+      PORTAL_ORIGIN: `https://${env().portalDomain}`,
+      ADMIN_ORIGIN: `https://${env().adminDomain}`,
       API_ORIGIN: `https://${env().apiDomain}`,
       CUSTOMER_POOL_ID: { Ref: 'CustomerUserPool' },
       CUSTOMER_CLIENT_ID: { Ref: 'CustomerClient' },
-      CUSTOMER_LOGIN_DOMAIN: `${env().customerLoginPrefix}.auth.${region}.amazoncognito.com`,
+      CUSTOMER_LOGIN_DOMAIN: loginDomain(env().customerLoginPrefix, env().customerLoginDomain),
       ADMIN_POOL_ID: { Ref: 'AdminUserPool' },
       ADMIN_CLIENT_ID: { Ref: 'AdminClient' },
-      ADMIN_LOGIN_DOMAIN: `${env().adminLoginPrefix}.auth.${region}.amazoncognito.com`,
+      ADMIN_LOGIN_DOMAIN: loginDomain(env().adminLoginPrefix, env().adminLoginDomain),
     });
+    expect(variables).not.toHaveProperty('SITE_ORIGIN');
     const deployed: Record<string, string> = { AWS_REGION: region };
     for (const [name, value] of Object.entries<Json>(variables)) {
       if (value?.Ref?.endsWith('UserPool')) deployed[name] = `${region}_ExAmPlE`;
@@ -100,7 +134,8 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     }
     const config = readConfig(deployed);
     expect(config.receiptsBucket).toBe(`site-receipts-${env().accountId}`);
-    expect(config.customer.loginDomain).toBe(`${env().customerLoginPrefix}.auth.${region}.amazoncognito.com`);
+    expect(config.customer.loginDomain).toBe(loginDomain(env().customerLoginPrefix, env().customerLoginDomain));
+    expect(config.admin.loginDomain).toBe(loginDomain(env().adminLoginPrefix, env().adminLoginDomain));
   });
 
   it('sets up both user pools as section 8.4 says', () => {
@@ -129,13 +164,21 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     expect(admin.Policies.PasswordPolicy).toEqual({ MinimumLength: 8, ...noRules, TemporaryPasswordValidityDays: 7 });
   });
 
-  it('gives each pool its login domain, confidential client and branding', () => {
-    for (const [kind, prefix] of [
-      ['Customer', env().customerLoginPrefix],
-      ['Admin', env().adminLoginPrefix],
+  it('gives each pool its prefix domain only while the file has the prefixes, and its client and branding', () => {
+    const domains = resourcesOfType(doc(), 'AWS::Cognito::UserPoolDomain').map(([id]) => id);
+    const hasPrefixes = env().customerLoginPrefix !== undefined;
+    expect(domains).toEqual(hasPrefixes ? ['CustomerUserPoolDomain', 'AdminUserPoolDomain'] : []);
+    // msp-prod is built on the custom login hosts from its start (section 15).
+    if (envName === 'msp-prod') expect(hasPrefixes).toBe(false);
+    for (const [kind, prefix, origin] of [
+      ['Customer', env().customerLoginPrefix, `https://${env().portalDomain}`],
+      ['Admin', env().adminLoginPrefix, `https://${env().adminDomain}`],
     ] as const) {
       const pool = { Ref: `${kind}UserPool` };
-      expect(props(`${kind}UserPoolDomain`)).toEqual({ UserPoolId: pool, Domain: prefix, ManagedLoginVersion: 2 });
+      if (prefix !== undefined) {
+        // The properties of the first build, so the live domain is kept.
+        expect(props(`${kind}UserPoolDomain`)).toEqual({ UserPoolId: pool, Domain: prefix, ManagedLoginVersion: 2 });
+      }
       // Every property, so any added one fails: the access and ID tokens keep
       // their 60-minute default, and the client has no name.
       expect(props(`${kind}Client`)).toEqual({
@@ -146,7 +189,7 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
         AllowedOAuthScopes: ['openid', 'email'],
         SupportedIdentityProviders: ['COGNITO'],
         CallbackURLs: [`https://${env().apiDomain}/api/auth/${kind.toLowerCase()}/callback`],
-        LogoutURLs: [`https://${env().siteDomain}/signed-out/`, `https://${env().siteDomain}/signed-out/no-access/`],
+        LogoutURLs: [`${origin}/signed-out/`, `${origin}/signed-out/no-access/`],
         ExplicitAuthFlows: ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
         PreventUserExistenceErrors: 'ENABLED',
         EnableTokenRevocation: true,
@@ -254,18 +297,19 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     for (const id of ids) expect(doc().Resources[id], id).toBeDefined();
   });
 
-  it('serves the API on its own host only, with CORS for the site origin and the throttles', () => {
+  it('serves the API on its own host only, with CORS for the two app origins and the throttles', () => {
     const api = props('HttpApi');
     expect(resource(doc(), 'HttpApi').Type).toBe('AWS::Serverless::HttpApi');
     expect(api.DefinitionBody).toEqual({ openapi: '3.0.1', info: { title: 'site-app', version: '1' }, paths: {} });
     expect(api.DisableExecuteApiEndpoint).toBe(true);
     expect(api.CorsConfiguration).toEqual({
-      AllowOrigins: [`https://${env().siteDomain}`],
+      AllowOrigins: [`https://${env().portalDomain}`, `https://${env().adminDomain}`],
       AllowCredentials: true,
       AllowHeaders: ['x-portal-request', 'content-type'],
       AllowMethods: ['GET', 'POST', 'DELETE'],
       MaxAge: 600,
     });
+    expect(api.CorsConfiguration.AllowOrigins).not.toContain(`https://${env().siteDomain}`);
     expect(api.Domain).toEqual({
       DomainName: env().apiDomain,
       CertificateArn: { 'Fn::ImportValue': 'site-identity-CertificateArn' },
@@ -278,43 +322,51 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     });
   });
 
-  it('hosts the site on an Amplify app with no Git provider, the rules and the headers of section 8.4', () => {
-    const app = props('AmplifyApp');
-    const notFound = { Source: '/<*>', Target: '/404.html', Status: '404' };
-    // Every property, so any added one fails: no Repository, AccessToken or
-    // OauthToken (no Git provider), no BasicAuthConfig, no build settings, no
-    // environment variables, no service role and no automatic branches.
-    expect(app).toEqual({
-      Name: 'site',
-      Platform: 'WEB',
-      CustomRules:
-        envName === 'msp-prod'
-          ? [{ Source: 'https://www.mspfleetservice.com', Target: 'https://mspfleetservice.com', Status: '301' }, notFound]
-          : [notFound],
-      CustomHeaders: expect.any(String),
-    });
-    const header = (key: string, value: string) => ({ key, value });
-    expect(parse(app.CustomHeaders)).toEqual({
-      customHeaders: [
-        {
-          pattern: '**',
-          headers: [
-            header('Strict-Transport-Security', 'max-age=31536000'),
-            header('X-Content-Type-Options', 'nosniff'),
-            header('X-Frame-Options', 'DENY'),
-            header('Content-Security-Policy', "frame-ancestors 'none'"),
-            header('Referrer-Policy', 'strict-origin-when-cross-origin'),
-            ...(envName === 'msp-dev' ? [header('X-Robots-Tag', 'noindex')] : []),
-          ],
-        },
-        { pattern: '_astro/**', headers: [header('Cache-Control', 'public, max-age=31536000, immutable')] },
-      ],
-    });
-    expect(props('AmplifyBranch')).toEqual({
-      AppId: { 'Fn::GetAtt': ['AmplifyApp', 'AppId'] },
-      BranchName: 'main',
-      Stage: 'PRODUCTION',
-    });
+  it('hosts the site and the two apps on Amplify apps with no Git provider, the rules and the headers of section 8.4', () => {
+    const portal = `https://${env().portalDomain}`;
+    const admin = `https://${env().adminDomain}`;
+    const moved = (source: string, target: string) => ({ Source: source, Target: target, Status: '301' });
+    const apps = {
+      AmplifyApp: {
+        name: 'site',
+        branch: 'AmplifyBranch',
+        rules: [
+          ...(envName === 'msp-prod' ? [moved('https://www.mspfleetservice.com', 'https://mspfleetservice.com')] : []),
+          moved('/portal', `${portal}/`),
+          moved('/portal/<*>', `${portal}/<*>`),
+          moved('/admin', `${admin}/`),
+          moved('/admin/<*>', `${admin}/<*>`),
+          moved('/signed-out', `${portal}/signed-out/`),
+          moved('/signed-out/<*>', `${portal}/signed-out/<*>`),
+          NOT_FOUND,
+        ],
+        noindex: envName === 'msp-dev',
+      },
+      PortalApp: { name: 'portal', branch: 'PortalBranch', rules: [NOT_FOUND], noindex: true },
+      AdminApp: { name: 'admin', branch: 'AdminBranch', rules: [NOT_FOUND], noindex: true },
+    };
+    expect(resourcesOfType(doc(), 'AWS::Amplify::App').map(([id]) => id)).toEqual(Object.keys(apps));
+    expect(resourcesOfType(doc(), 'AWS::Amplify::Branch').map(([id]) => id)).toEqual(
+      Object.values(apps).map((app) => app.branch),
+    );
+    for (const [id, app] of Object.entries(apps)) {
+      const properties = props(id);
+      // Every property, so any added one fails: no Repository, AccessToken or
+      // OauthToken (no Git provider), no BasicAuthConfig, no build settings, no
+      // environment variables, no service role and no automatic branches.
+      expect(properties, id).toEqual({
+        Name: app.name,
+        Platform: 'WEB',
+        CustomRules: app.rules,
+        CustomHeaders: expect.any(String),
+      });
+      expect(parse(properties.CustomHeaders), id).toEqual(customHeaders(app.noindex));
+      expect(props(app.branch), app.branch).toEqual({
+        AppId: { 'Fn::GetAtt': [id, 'AppId'] },
+        BranchName: 'main',
+        Stage: 'PRODUCTION',
+      });
+    }
   });
 
   it('routes exactly the rows of api/src/routes.ts to the three functions', () => {
@@ -525,12 +577,14 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     });
   });
 
-  it('exports the app ID and outputs what section 8.4 lists', () => {
+  it('exports the three app IDs and the two pool IDs, and outputs what section 8.4 lists', () => {
     expect(doc().Outputs).toEqual({
       AppId: { Value: { 'Fn::GetAtt': ['AmplifyApp', 'AppId'] }, Export: { Name: 'site-app-AppId' } },
+      PortalAppId: { Value: { 'Fn::GetAtt': ['PortalApp', 'AppId'] }, Export: { Name: 'site-app-PortalAppId' } },
+      AdminAppId: { Value: { 'Fn::GetAtt': ['AdminApp', 'AppId'] }, Export: { Name: 'site-app-AdminAppId' } },
       DefaultDomain: { Value: { 'Fn::GetAtt': ['AmplifyApp', 'DefaultDomain'] } },
-      CustomerUserPoolId: { Value: { Ref: 'CustomerUserPool' } },
-      AdminUserPoolId: { Value: { Ref: 'AdminUserPool' } },
+      CustomerUserPoolId: { Value: { Ref: 'CustomerUserPool' }, Export: { Name: 'site-app-CustomerUserPoolId' } },
+      AdminUserPoolId: { Value: { Ref: 'AdminUserPool' }, Export: { Name: 'site-app-AdminUserPoolId' } },
       HttpApiId: { Value: { Ref: 'HttpApi' } },
     });
   });

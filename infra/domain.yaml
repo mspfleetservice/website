@@ -1,10 +1,11 @@
 # The site-domain stack (section 8.3 of the portal specification), made by
-# hand in each account after site-app, because it needs the Amplify app: the
-# site's own host on the app, with the certificate of site-identity. A source
-# with render tokens: `pnpm render` writes the deployable copy of each
-# environment to infra/build/<env>/domain.yaml.
+# hand in each account after site-app, because it needs the Amplify apps: each
+# app's own host on its app, with its certificate from site-identity. A host
+# can belong to one app only, so each app holds exactly its own. A source with
+# render tokens: `pnpm render` writes the deployable copy of each environment
+# to infra/build/<env>/domain.yaml.
 AWSTemplateFormatVersion: "2010-09-09"
-Description: The site host on the Amplify app.
+Description: The site, portal and admin hosts on their Amplify apps.
 
 Resources:
   SiteDomain:
@@ -16,4 +17,30 @@ Resources:
         CertificateType: CUSTOM
         CustomCertificateArn: !ImportValue site-identity-CertificateArn
       SubDomainSettings: @@SUBDOMAIN_SETTINGS@@
+      EnableAutoSubDomain: false
+
+  PortalDomain:
+    Type: AWS::Amplify::Domain
+    Properties:
+      AppId: !ImportValue site-app-PortalAppId
+      DomainName: @@PORTAL_DOMAIN@@
+      CertificateSettings:
+        CertificateType: CUSTOM
+        CustomCertificateArn: !ImportValue site-identity-PortalCertificateArn
+      SubDomainSettings:
+        - Prefix: ""
+          BranchName: main
+      EnableAutoSubDomain: false
+
+  AdminDomain:
+    Type: AWS::Amplify::Domain
+    Properties:
+      AppId: !ImportValue site-app-AdminAppId
+      DomainName: @@ADMIN_DOMAIN@@
+      CertificateSettings:
+        CertificateType: CUSTOM
+        CustomCertificateArn: !ImportValue site-identity-AdminCertificateArn
+      SubDomainSettings:
+        - Prefix: ""
+          BranchName: main
       EnableAutoSubDomain: false

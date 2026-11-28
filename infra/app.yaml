@@ -1,8 +1,9 @@
 # The site-app stack (section 8.4 of the portal specification): the data, the
-# two user pools, the HTTP API with its three functions, the Amplify app and
-# the alarms. A source with render tokens: `pnpm render` writes the deployable
-# copy of each environment to infra/build/<env>/app.yaml. No Parameters: every
-# value that differs between the environments is rendered.
+# two user pools, the HTTP API with its three functions, the three Amplify
+# apps (the site, the customer portal and the admin app) and the alarms. A
+# source with render tokens: `pnpm render` writes the deployable copy of each
+# environment to infra/build/<env>/app.yaml. No Parameters: every value that
+# differs between the environments is rendered.
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: The customer login, the receipts API and the website hosting.
@@ -18,7 +19,8 @@ Globals:
       Variables:
         TABLE_NAME: site-data
         RECEIPTS_BUCKET: !Sub site-receipts-${AWS::AccountId}
-        SITE_ORIGIN: @@SITE_ORIGIN@@
+        PORTAL_ORIGIN: @@PORTAL_ORIGIN@@
+        ADMIN_ORIGIN: @@ADMIN_ORIGIN@@
         API_ORIGIN: @@API_ORIGIN@@
         CUSTOMER_POOL_ID: !Ref CustomerUserPool
         CUSTOMER_CLIENT_ID: !Ref CustomerClient
@@ -160,12 +162,11 @@ Resources:
         ReplyToEmailAddress: @@REPLY_TO@@
       DeletionProtection: ACTIVE
 
-  CustomerUserPoolDomain:
-    Type: AWS::Cognito::UserPoolDomain
-    Properties:
-      UserPoolId: !Ref CustomerUserPool
-      Domain: @@CUSTOMER_LOGIN_PREFIX@@
-      ManagedLoginVersion: 2
+  # The prefix login domains, CustomerUserPoolDomain and AdminUserPoolDomain
+  # (AWS::Cognito::UserPoolDomain, ManagedLoginVersion 2), only while the
+  # environment file has the prefixes: render.ts writes them here. The custom
+  # login domains are in the site-login stack (infra/login.yaml).
+  @@LOGIN_PREFIX_DOMAINS@@
 
   CustomerClient:
     Type: AWS::Cognito::UserPoolClient
@@ -238,13 +239,6 @@ Resources:
         From: @@MAIL_FROM@@
         ReplyToEmailAddress: @@REPLY_TO@@
       DeletionProtection: ACTIVE
-
-  AdminUserPoolDomain:
-    Type: AWS::Cognito::UserPoolDomain
-    Properties:
-      UserPoolId: !Ref AdminUserPool
-      Domain: @@ADMIN_LOGIN_PREFIX@@
-      ManagedLoginVersion: 2
 
   AdminClient:
     Type: AWS::Cognito::UserPoolClient
@@ -700,6 +694,40 @@ Resources:
       BranchName: main
       Stage: PRODUCTION
 
+  # The customer portal and the admin app, each on its own host (D36), in the
+  # same form as the site's app: custom headers match URL paths only, so each
+  # host needs its own app. Only the 404 rule, and noindex in both
+  # environments.
+  PortalApp:
+    Type: AWS::Amplify::App
+    Properties:
+      Name: portal
+      Platform: WEB
+      CustomRules: @@PORTAL_RULES@@
+      CustomHeaders: @@PORTAL_HEADERS@@
+
+  PortalBranch:
+    Type: AWS::Amplify::Branch
+    Properties:
+      AppId: !GetAtt PortalApp.AppId
+      BranchName: main
+      Stage: PRODUCTION
+
+  AdminApp:
+    Type: AWS::Amplify::App
+    Properties:
+      Name: admin
+      Platform: WEB
+      CustomRules: @@ADMIN_RULES@@
+      CustomHeaders: @@ADMIN_HEADERS@@
+
+  AdminBranch:
+    Type: AWS::Amplify::Branch
+    Properties:
+      AppId: !GetAtt AdminApp.AppId
+      BranchName: main
+      Stage: PRODUCTION
+
   # The alarms, each to the alert topic of bootstrap.yaml.
   ServerErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -778,16 +806,30 @@ Resources:
       OKActions:
         - !ImportValue site-bootstrap-AlertTopicArn
 
+# The pool exports are what site-login imports; a pool is never replaced
+# (stack policy), so an export never has to change.
 Outputs:
   AppId:
     Value: !GetAtt AmplifyApp.AppId
     Export:
       Name: site-app-AppId
+  PortalAppId:
+    Value: !GetAtt PortalApp.AppId
+    Export:
+      Name: site-app-PortalAppId
+  AdminAppId:
+    Value: !GetAtt AdminApp.AppId
+    Export:
+      Name: site-app-AdminAppId
   DefaultDomain:
     Value: !GetAtt AmplifyApp.DefaultDomain
   CustomerUserPoolId:
     Value: !Ref CustomerUserPool
+    Export:
+      Name: site-app-CustomerUserPoolId
   AdminUserPoolId:
     Value: !Ref AdminUserPool
+    Export:
+      Name: site-app-AdminUserPoolId
   HttpApiId:
     Value: !Ref HttpApi

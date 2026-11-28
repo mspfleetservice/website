@@ -8,8 +8,6 @@
   "customerLoginDomain": "auth.portal.mspfleetservice.com",
   "adminLoginDomain": "auth.admin.mspfleetservice.com",
   "redirectDomains": ["www.mspfleetservice.com"],
-  "customerLoginPrefix": "mspfleetservice-customers",
-  "adminLoginPrefix": "mspfleetservice-staff",
   "alertEmail": "aws-prod@mspfleetservice.com",
   "mailDomain": "mspfleetservice.com",
   "sesTestRecipients": [],

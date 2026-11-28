@@ -166,7 +166,7 @@ Two grounds, black and white, one cool steel band between them, and one red that
 ### Named Rules
 **The One Red Rule.** Red fills the Call buttons, underlines the two fact links and rings the focused skip link. Nothing that is not pressed is red: no heading, rule, icon, drawing, ground or text selection. Selected text is the inversion of its band (ink on light bands, white on dark bands, each at 99 percent opacity, because WebKit paints an opaque selection ground translucent). The make logos keep their own colors; they are the makers' marks, shown unaltered.
 
-**The Two Grounds Rule.** Black at the top and at the bottom of the page (the header, the opening, the footer), white between, and one steel band. Never a fourth ground. In the apps the black is the sidebar, or the bar and the drawer on a phone, and the white is the one band beside it; the apps use no steel and no panel. The sign-in pages, which Cognito draws, stand their white form on a steel ground in light mode.
+**The Two Grounds Rule.** Black at the top and at the bottom of the page (the header, the opening, the footer), white between, and one steel band. Never a fourth ground. In the apps the black is the sidebar, or the bar and the drawer on a phone, and the white is the one band beside it; the apps use no steel and no panel. The sign-in pages, which Cognito draws, stand their white form on a steel ground at desktop width; at phone width the form fills the width, so the ground seen is the form's white.
 
 ## Typography
 
@@ -347,7 +347,7 @@ Each page is one white band, named by its heading in Headline, with the content 
 Both apps sign in on Cognito's managed login pages. Cognito styles them from a settings object and a set of images, not from `site.css`, so they keep Cognito's layout, type, shapes and words, and take the shop's mark and colors ([Cognito, managed login branding editor](https://docs.aws.amazon.com/cognito/latest/developerguide/managed-login-brandingeditor.html)).
 
 - **The mark:** the favicon mark, `public/favicon.svg`, is the form logo above the form and the page's only favicon, the same image in light and dark mode, as on the site.
-- **Light mode,** the mode the pages show: the page ground is Steel, a plain color, so the white form stands on it as a white panel does on the site's steel band; the primary button is Shop Black with white words, at rest, on hover and when pressed; links are Ink; the focus ring is Shop Black, as on a light band.
+- **Light mode,** the mode the pages show: the page ground is Steel, a plain color, so at desktop width the white form stands on it as a white panel does on the site's steel band, and at phone width the form fills the width; the primary button is Shop Black with white words, at rest, on hover and when pressed; links are Ink; the focus ring is Shop Black, as on a light band.
 - **Dark mode,** set to the mirror so the pages are right if they ever follow the browser's preference: a White button with Shop Black words, White links and a White focus ring, as on a dark band, on Cognito's dark page ground.
 - **No red:** red stays on the Call buttons, the fact links and the skip link (the One Red Rule), so the sign-in button is black, as the apps' own buttons are.
 - **None of Cognito's pictures:** no picture behind the form or inside it, no graphics on the form's steps, no header or footer, and no Cognito favicon: the shop's mark is the one brand image.

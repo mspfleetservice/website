@@ -286,8 +286,11 @@ export function showFieldErrors(
   // One scroll, made by scrollIntoView, which honors the field's scroll margin
   // and so keeps it clear of the sticky header. Focus alone scrolls without
   // that margin, and Safari does not scroll to a file input it focuses at all.
+  // The scroll is instant: the page's smooth scrolling is for its links, and a
+  // smooth scroll started here never ran in WebKit on Linux, which left the
+  // field under the window's edge.
   first.focus({ preventScroll: true });
-  first.scrollIntoView({ block: 'nearest' });
+  first.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   return true;
 }
 

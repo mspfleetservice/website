@@ -360,7 +360,7 @@ describe('showFieldErrors', () => {
     expect(shown).toBe(true);
     // The first field in error takes focus without a scroll of its own and is then brought into view once.
     expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
-    expect(intoView.mock.calls).toEqual([[{ block: 'nearest' }]]);
+    expect(intoView.mock.calls).toEqual([[{ block: 'nearest', behavior: 'instant' }]]);
     expect(phoneIntoView).not.toHaveBeenCalled();
     const error = byId(document, 'email-error');
     expect(error.hidden).toBe(false);

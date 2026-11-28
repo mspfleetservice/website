@@ -353,8 +353,13 @@ describe('showFieldErrors', () => {
     setPage(FORM);
     const email = byId<HTMLInputElement>(document, 'email');
     const phone = byId<HTMLInputElement>(document, 'phone');
+    const intoView = vi.spyOn(email, 'scrollIntoView');
+    const phoneIntoView = vi.spyOn(phone, 'scrollIntoView');
     const shown = showFieldErrors(document, fields, { phone: 'Enter a phone number, or leave it empty.', email: 'Enter a valid email address, like name@example.com.' });
     expect(shown).toBe(true);
+    // The first field in error is brought into view, for a browser that does not do it on focus.
+    expect(intoView.mock.calls).toEqual([[{ block: 'nearest' }]]);
+    expect(phoneIntoView).not.toHaveBeenCalled();
     const error = byId(document, 'email-error');
     expect(error.hidden).toBe(false);
     expect(error.textContent).toBe('Error: Enter a valid email address, like name@example.com.');

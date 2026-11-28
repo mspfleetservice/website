@@ -282,8 +282,12 @@ export function showFieldErrors(
     describedBy(input, placeholder.id, true);
     first ??= input;
   }
-  first?.focus();
-  return first !== undefined;
+  if (first === undefined) return false;
+  first.focus();
+  // Safari does not bring a file input into view when a script focuses it.
+  // The field's scroll margin keeps it clear of the sticky header.
+  first.scrollIntoView({ block: 'nearest' });
+  return true;
 }
 
 /**

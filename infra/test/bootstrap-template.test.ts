@@ -268,11 +268,17 @@ describe.each(SITE_ENV_NAMES)('bootstrap.yaml of %s', (envName) => {
       }),
       allow('ArtifactObjects', ['s3:PutObject', 's3:GetObject'], `arn:aws:s3:::site-artifacts-${account}/*`),
       allow('ArtifactsBucket', ['s3:ListBucket', 's3:GetBucketLocation'], `arn:aws:s3:::site-artifacts-${account}`),
-      allow(
-        'SiteDeployments',
-        ['amplify:CreateDeployment', 'amplify:StartDeployment'],
-        `arn:aws:amplify:${region}:${account}:apps/*/branches/main`,
-      ),
+      {
+        ...allow(
+          'SiteDeployments',
+          ['amplify:CreateDeployment', 'amplify:StartDeployment'],
+          `arn:aws:amplify:${region}:${account}:apps/*/branches/main`,
+        ),
+        Resource: [
+          `arn:aws:amplify:${region}:${account}:apps/*/branches/main`,
+          `arn:aws:amplify:${region}:${account}:apps/*/branches/main/deployments/*`,
+        ],
+      },
       allow('SiteDeploymentJobs', ['amplify:GetJob'], `arn:aws:amplify:${region}:${account}:apps/*/branches/main/jobs/*`),
     ]);
     const actions = allows('DeployRole').flatMap((statement) => statement.actions);
@@ -291,7 +297,10 @@ describe.each(SITE_ENV_NAMES)('bootstrap.yaml of %s', (envName) => {
     expect(amplify.map((statement) => [statement.actions, statement.resources])).toEqual([
       [
         ['amplify:CreateDeployment', 'amplify:StartDeployment'],
-        [sub('arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main')],
+        [
+          sub('arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main'),
+          sub('arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main/deployments/*'),
+        ],
       ],
       [['amplify:GetJob'], [sub('arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main/jobs/*')]],
     ]);

@@ -78,12 +78,20 @@ Resources:
                   - s3:ListBucket
                   - s3:GetBucketLocation
                 Resource: !GetAtt ArtifactsBucket.Arn
+              # Amplify authorizes a deployment of a branch against the
+              # branch's deployments, not the branch alone: the pipeline's
+              # first run stopped with "not authorized to perform:
+              # amplify:CreateDeployment on resource:
+              # …/branches/main/deployments/*". Both forms are granted, for the
+              # main branch only.
               - Sid: SiteDeployments
                 Effect: Allow
                 Action:
                   - amplify:CreateDeployment
                   - amplify:StartDeployment
-                Resource: !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main
+                Resource:
+                  - !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main
+                  - !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main/deployments/*
               - Sid: SiteDeploymentJobs
                 Effect: Allow
                 Action: amplify:GetJob

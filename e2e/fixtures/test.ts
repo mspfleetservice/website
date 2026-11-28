@@ -136,21 +136,39 @@ export async function expectNoSidewaysScroll(page: Page): Promise<void> {
  */
 export async function expectFocusedInView(target: Locator): Promise<void> {
   await expect(target).toBeFocused();
-  await expect
-    .poll(
-      () =>
-        target.evaluate((element) => {
-          const header = document.querySelector('.site-header');
-          const top = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
-          const box = element.getBoundingClientRect();
-          // Layout is in fractions of a pixel and scrolling is in whole pixels, so allow one pixel either way.
-          if (box.top >= top - 1 && box.bottom <= window.innerHeight + 1) return 'in view';
-          // The numbers are the answer, so a failure shows where the field was.
-          return `field ${Math.round(box.top)} to ${Math.round(box.bottom)}, header ends at ${Math.round(top)}, window ${window.innerHeight} high, scrolled ${Math.round(window.scrollY)}`;
-        }),
-      { message: 'the focused field must be in view below the sticky header' },
-    )
-    .toBe('in view');
+  try {
+    await expect
+      .poll(
+        () =>
+          target.evaluate((element) => {
+            const header = document.querySelector('.site-header');
+            const top = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
+            const box = element.getBoundingClientRect();
+            // Layout is in fractions of a pixel and scrolling is in whole pixels, so allow one pixel either way.
+            if (box.top >= top - 1 && box.bottom <= window.innerHeight + 1) return 'in view';
+            // The numbers are the answer, so a failure shows where the field was.
+            return `field ${Math.round(box.top)} to ${Math.round(box.bottom)}, header ends at ${Math.round(top)}, window ${window.innerHeight} high, scrolled ${Math.round(window.scrollY)}`;
+          }),
+        { message: 'the focused field must be in view below the sticky header' },
+      )
+      .toBe('in view');
+  } catch (error) {
+    // What the page says about its own scrolling, for whoever reads the failure.
+    const probe = await target.evaluate((element) => {
+      const html = document.documentElement;
+      const before = Math.round(window.scrollY);
+      element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      const after = Math.round(window.scrollY);
+      const box = element.getBoundingClientRect();
+      return (
+        `scroll probe: scroll-behavior ${getComputedStyle(html).scrollBehavior}, document ${html.scrollHeight} high, ` +
+        `client ${html.clientHeight}, visual viewport ${Math.round(window.visualViewport?.height ?? -1)}, ` +
+        `overflow ${getComputedStyle(html).overflowY} and ${getComputedStyle(document.body).overflowY}, ` +
+        `an instant scrollIntoView moved the page from ${before} to ${after} and left the field at ${Math.round(box.top)} to ${Math.round(box.bottom)}`
+      );
+    });
+    throw new Error(`${(error as Error).message}\n${probe}`);
+  }
 }
 
 /**

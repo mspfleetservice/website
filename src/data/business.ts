@@ -4,7 +4,7 @@
  * test/single-source.test.ts fails if another file under src/ or public/
  * spells out one of the facts it lists.
  */
-import { listText } from '../lib/text';
+import { listText } from '../lib/text.ts';
 
 /** The days of the week as schema.org names them (https://schema.org/DayOfWeek), Monday first. */
 export const week = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;

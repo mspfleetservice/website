@@ -5,15 +5,29 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { readSiteEnv, type SiteEnv } from '../src/lib/site-env';
 import { attribute, loadPage, stylesheet, text, textContent, type Page } from './html';
 
 let page: Page;
 let home: Page;
+/** The environment the site was built for (SITE_ENV, msp-prod when it is not set). */
+let env: SiteEnv;
 
 beforeAll(() => {
   page = loadPage(inject('distDir'), '404.html');
   home = loadPage(inject('distDir'), 'index.html');
+  env = readSiteEnv(inject('siteEnv'));
 });
+
+/** The browser interfaces a script would call the API with. */
+const NETWORK_APIS = [/\bfetch\b/, /\bXMLHttpRequest\b/, /\bsendBeacon\b/, /\bEventSource\b/, /\bWebSocket\b/];
+
+/** The page's HTML without its one Content Security Policy meta, whose connect-src names the API. */
+function withoutPolicy(html: string): string {
+  const policy = /<meta\b[^>]*\bhttp-equiv=["']?content-security-policy\b[^>]*>/gi;
+  expect(html.match(policy)).toHaveLength(1);
+  return html.replace(policy, '');
+}
 
 /** The home page's markup of an element, its in-page links pointed at the home page. */
 const fromHome = (selector: string): string => {
@@ -88,6 +102,18 @@ describe('404 page (section 3.11, 7.5)', () => {
     expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) expect(source).toMatch(/^\/(?!\/)/);
     expect(stylesheet(page)).not.toMatch(/url\((?!["']?\/(?!\/))/);
+  });
+
+  it('makes no API call (portal section 6.9): no script it runs calls the network, and only the policy names the API', () => {
+    // Every inline script but a JSON-LD block, the one kind of data block, so a script of any type counts.
+    const run = page.all('script').filter((script) => attribute(script, 'type') !== 'application/ld+json');
+    expect(run).toHaveLength(2);
+    for (const script of run) {
+      expect(attribute(script, 'src')).toBeUndefined();
+      for (const api of NETWORK_APIS) expect(textContent(script), `a script uses ${api}`).not.toMatch(api);
+    }
+    expect(page.html).toContain(env.apiDomain);
+    expect(withoutPolicy(page.html)).not.toContain(env.apiDomain);
   });
 });
 

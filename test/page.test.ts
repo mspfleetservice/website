@@ -11,6 +11,8 @@ import { TEXT_NODE } from 'ultrahtml';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
 import config from '../astro.config.mjs';
 import { business } from '../src/data/business';
+import { readSiteEnv, type SiteEnv } from '../src/lib/site-env';
+import { noJsScript } from '../src/scripts/no-js.mjs';
 import {
   NBSP,
   attribute,
@@ -26,14 +28,27 @@ import {
 } from './html';
 
 let page: Page;
+/** The environment the site was built for (SITE_ENV, msp-prod when it is not set). */
+let env: SiteEnv;
 const one = (selector: string, root?: ElementNode): ElementNode => page.one(selector, root);
 const all = (selector: string, root?: ElementNode): ElementNode[] => page.all(selector, root);
 
 beforeAll(() => {
   page = loadPage(inject('distDir'), 'index.html');
+  env = readSiteEnv(inject('siteEnv'));
 });
 
 const jsonLdSource = (): string => textContent(one('script[type="application/ld+json"]'));
+
+/** The browser interfaces a script would call the API with. */
+const NETWORK_APIS = [/\bfetch\b/, /\bXMLHttpRequest\b/, /\bsendBeacon\b/, /\bEventSource\b/, /\bWebSocket\b/];
+
+/** The page's HTML without its one Content Security Policy meta, whose connect-src names the API. */
+function withoutPolicy(html: string): string {
+  const policy = /<meta\b[^>]*\bhttp-equiv=["']?content-security-policy\b[^>]*>/gi;
+  expect(html.match(policy)).toHaveLength(1);
+  return html.replace(policy, '');
+}
 
 const PHONE = '(651) 384-0011';
 const TEL = 'tel:+16513840011';
@@ -474,7 +489,8 @@ describe('scripts (section 3.3)', () => {
     for (const script of scripts) expect(script.attributes['src']).toBeUndefined();
     const classic = scripts.filter((script) => script.attributes['type'] === undefined);
     expect(classic).toHaveLength(1);
-    expect(textContent(classic[0]!).trim()).toBe("document.documentElement.classList.replace('no-js', 'js');");
+    expect(textContent(classic[0]!)).toBe(noJsScript);
+    expect(noJsScript).toBe("document.documentElement.classList.replace('no-js', 'js');");
     expect(all('script[type="application/ld+json"]')).toHaveLength(1);
   });
 
@@ -484,6 +500,17 @@ describe('scripts (section 3.3)', () => {
     const source = textContent(modules[0]!);
     for (const word of ['aria-expanded', 'Escape', 'click']) expect(source).toContain(word);
     expect(source).not.toContain('pointerdown');
+  });
+
+  it('makes no API call (portal section 6.9): no script it runs calls the network, and only the policy names the API', () => {
+    // Every inline script but the JSON-LD block, the one data block, so a script of any type counts.
+    const run = all('script').filter((script) => attribute(script, 'type') !== 'application/ld+json');
+    expect(run).toHaveLength(2);
+    for (const script of run) {
+      for (const api of NETWORK_APIS) expect(textContent(script), `a script uses ${api}`).not.toMatch(api);
+    }
+    expect(page.html).toContain(env.apiDomain);
+    expect(withoutPolicy(page.html)).not.toContain(env.apiDomain);
   });
 });
 
@@ -509,11 +536,11 @@ describe('head (section 7.1, 7.2)', () => {
     expect(icons[0]!.attributes['type']).toBe('image/svg+xml');
   });
 
-  it('has one canonical link, the page on the site set in astro.config.mjs', () => {
-    expect(config.site).toBe('https://mspfleetservice.com');
+  it("has one canonical link, the page on the site set in astro.config.mjs from the environment's site domain", () => {
+    expect(config.site).toBe(`https://${env.siteDomain}`);
     const links = all('link[rel="canonical"]');
     expect(links).toHaveLength(1);
-    expect(attribute(links[0]!, 'href')).toBe('https://mspfleetservice.com/');
+    expect(attribute(links[0]!, 'href')).toBe(`https://${env.siteDomain}/`);
     expect(attribute(links[0]!, 'href')).toBe(new URL('/', config.site).href);
   });
 
@@ -547,7 +574,7 @@ describe('head (section 7.1, 7.2)', () => {
       '@type': 'AutoRepair',
       name: 'MSP Fleet Service',
       description: `Maintenance and repair for limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint${NBSP}Paul area.`,
-      url: 'https://mspfleetservice.com/',
+      url: `https://${env.siteDomain}/`,
       telephone: '+16513840011',
       email: 'service@mspfleetservice.com',
       address: {

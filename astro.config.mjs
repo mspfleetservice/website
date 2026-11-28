@@ -1,18 +1,31 @@
 // @ts-check
+import { createHash } from 'node:crypto';
 import { defineConfig } from 'astro/config';
+import { readSiteEnv } from './src/lib/site-env.ts';
+import { noJsScript } from './src/scripts/no-js.mjs';
 
-// Static output, Astro's default. The page's one stylesheet is written into
-// the HTML, so the first render waits for no extra request
-// (https://docs.astro.build/en/reference/configuration-reference/#buildinlinestylesheets).
-// site is the address the page is published at, and the one place the domain
-// is written: the canonical link and the structured data read it through
-// Astro.site (https://docs.astro.build/en/reference/configuration-reference/#site).
+const env = readSiteEnv(process.env.SITE_ENV ?? 'msp-prod');
+/**
+ * @param {string} text
+ * @returns {import('astro').CspHash}
+ */
+const sha256 = (text) => `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
+
 export default defineConfig({
-  site: 'https://mspfleetservice.com',
-  build: {
-    inlineStylesheets: 'always',
-  },
-  devToolbar: {
-    enabled: false,
+  site: `https://${env.siteDomain}`,
+  build: { inlineStylesheets: 'always' },
+  devToolbar: { enabled: false },
+  security: {
+    csp: {
+      directives: [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "form-action 'none'",
+        `connect-src https://${env.apiDomain}`,
+      ],
+      scriptDirective: { resources: ["'self'"], hashes: [sha256(noJsScript)] },
+      styleDirective: { resources: ["'self'"] },
+    },
   },
 });

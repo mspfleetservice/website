@@ -2,9 +2,10 @@
  * Every business fact lives in src/data/business.ts, and the words for the
  * open days live in src/lib/hours.ts. No other file under src/ or public/
  * may spell them out. A make's name is written only in the data file; its id,
- * a lowercase slug, names the logo file and the CSS class. The site's address
- * is written in astro.config.mjs only; under src/ and public/ the domain name
- * appears only inside the email address. public/ and src/assets/ hold only
+ * a lowercase slug, names the logo file and the CSS class. The shop's domain
+ * is written only in the two environment files, infra/env/msp-dev.json and
+ * infra/env/msp-prod.json; in the site, the API and the templates it appears
+ * only after an "@", in an email address. public/ and src/assets/ hold only
  * the files the site ships, and the two switches are off in this build.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -24,6 +25,9 @@ function files(dir: string): string[] {
     return statSync(path).isDirectory() ? files(path) : [path];
   });
 }
+
+/** The files under a folder of the repository, as relative paths; none when the folder is not there yet. */
+const filesIn = (dir: string): string[] => (existsSync(join(root, dir)) ? files(join(root, dir)).map((path) => relative(root, path)) : []);
 
 const openingTimes = /\b0?6:00\b|\b21:00\b|\b9:00\b|\b[69]\s?(AM|PM)\b/i;
 const dayNames = /\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i;
@@ -205,18 +209,37 @@ describe("this build's switches", () => {
   });
 });
 
-describe('the domain', () => {
-  // The email address is at the same domain, so a domain that follows "@" is
-  // the email, which the rule above keeps in the data file. Any other use is
-  // the site's address, which only astro.config.mjs may write.
+describe('the domain (section 9.1 of the portal specification)', () => {
+  // A domain that follows "@" is an email address. Any other use is a host
+  // name of the site, which only the two environment files may write; the
+  // site build, the API and the render read them through src/lib/site-env.ts.
   const domain = /(?<!@)mspfleetservices?\.com/i;
+  const envFiles = ['infra/env/msp-dev.json', 'infra/env/msp-prod.json'];
+  const scanned = [
+    ...everyFile,
+    ...filesIn('api/src'),
+    ...filesIn('infra').filter((path) => /^infra\/[^/]+\.yaml$/.test(path)),
+    ...filesIn('infra').filter((path) => path === join('infra', 'render.ts')),
+    ...filesIn('infra/lib'),
+    'astro.config.mjs',
+  ];
 
-  it('is written in astro.config.mjs', () => {
-    expect(readFileSync(join(root, 'astro.config.mjs'), 'utf8')).toMatch(/site: 'https:\/\/mspfleetservice\.com'/);
+  it('is written in the two environment files, and in no other file of infra/env/', () => {
+    expect(filesIn('infra/env').filter((path) => domain.test(read(path)))).toEqual(envFiles.map((path) => join(...path.split('/'))));
   });
 
-  it('appears in no file under src/ or public/, except inside the email address', () => {
-    const offenders = everyFile.filter((path) => domain.test(read(path)));
+  it('is read by astro.config.mjs from the environment file', () => {
+    expect(read('astro.config.mjs')).toMatch(/site: `https:\/\/\$\{env\.siteDomain\}`/);
+  });
+
+  it('scans the site, the API, the templates, the render and the config', () => {
+    for (const path of ['astro.config.mjs', join('src', 'lib', 'site-env.ts'), join('api', 'src', 'routes.ts'), join('public', 'robots.txt')]) {
+      expect(scanned).toContain(path);
+    }
+  });
+
+  it('appears in no scanned file, except after an "@"', () => {
+    const offenders = scanned.filter((path) => domain.test(read(path)));
     expect(offenders).toEqual([]);
   });
 });

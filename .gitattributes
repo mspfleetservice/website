@@ -1,0 +1,4 @@
+# A PDF is kept byte for byte: no line-ending conversion and no text diff.
+# The test fixtures depend on their exact bytes, CRLF line ends included
+# (https://git-scm.com/docs/gitattributes#_using_macro_attributes).
+*.pdf binary

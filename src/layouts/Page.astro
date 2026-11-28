@@ -5,14 +5,16 @@
  * script swaps the no-js class for js before the first paint, so the phone
  * menu never shows open while the page loads (the GOV.UK page template sets
  * its js-enabled class the same way:
- * https://design-system.service.gov.uk/styles/page-template/). The font
- * preload names the same file as the stylesheet's @font-face, so both share
- * one hashed URL.
+ * https://design-system.service.gov.uk/styles/page-template/). Its text comes
+ * from src/scripts/no-js.mjs, which astro.config.mjs also hashes into the
+ * Content Security Policy. The font preload names the same file as the
+ * stylesheet's @font-face, so both share one hashed URL.
  */
 import '../styles/site.css';
 import archivo from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
+import { noJsScript } from '../scripts/no-js.mjs';
 
 interface Props {
   title: string;
@@ -36,7 +38,7 @@ const { title, description, canonical, jsonLd, linkBase } = Astro.props;
     <meta name="theme-color" content="#000000" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
-    <script is:inline>document.documentElement.classList.replace('no-js', 'js');</script>
+    <script is:inline set:html={noJsScript} />
     {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
   </head>
   <body>
@@ -45,7 +47,7 @@ const { title, description, canonical, jsonLd, linkBase } = Astro.props;
     <main id="main"><slot /></main>
     <Footer linkBase={linkBase} />
     <script>
-      import '../scripts/menu';
+      import '../scripts/entry/menu';
     </script>
   </body>
 </html>

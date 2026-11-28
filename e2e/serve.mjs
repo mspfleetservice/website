@@ -13,7 +13,9 @@
  *   /portal/… to https://{PortalDomain}/…, /admin and /admin/… to
  *   https://{AdminDomain}/…, /signed-out and /signed-out/… to
  *   https://{PortalDomain}/signed-out/…;
- * - a path with no file with that app's 404.html and status 404;
+ * - a path with no file with that app's 404.html as the body and status 404,
+ *   at the address asked for and with no redirect, as the app's last rule,
+ *   /<*> to /404.html with status 404-200 (a 404 rewrite), answers;
  * - every answer with that app's custom headers of section 8.4: the security
  *   headers on every path; Strict-Transport-Security with includeSubDomains
  *   for all three apps; X-Robots-Tag on every answer of the two apps, and on

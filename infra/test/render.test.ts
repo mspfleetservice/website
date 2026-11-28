@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { business } from '../../src/data/business.ts';
@@ -33,9 +32,6 @@ beforeAll(async () => {
 const shared = readSharedEnv();
 const other = (name: SiteEnvName): SiteEnvName => (name === 'msp-dev' ? 'msp-prod' : 'msp-dev');
 
-/** The fixture folders of environment files, with and without the login prefixes. */
-const FIXTURE_ENV_DIR = fileURLToPath(new URL('./fixtures/env/', import.meta.url));
-
 /** The three certificates' names of section 8.1, by token, written out. */
 const CERTIFICATE_NAMES: Record<SiteEnvName, Record<string, string[]>> = {
   'msp-prod': {
@@ -56,6 +52,63 @@ const CERTIFICATE_IDS: Record<string, string> = {
   PORTAL_CERTIFICATE_NAMES: 'PortalCertificate',
   ADMIN_CERTIFICATE_NAMES: 'AdminCertificate',
 };
+
+/**
+ * The sign-in hosts of section 1.5, written out: the Domain of each pool's
+ * custom login domain in site-login, and the host the API sends people to.
+ */
+const LOGIN_HOSTS: Record<SiteEnvName, { customer: string; admin: string }> = {
+  'msp-prod': { customer: 'auth.portal.mspfleetservice.com', admin: 'auth.admin.mspfleetservice.com' },
+  'msp-dev': { customer: 'auth.portal.dev.mspfleetservice.com', admin: 'auth.admin.dev.mspfleetservice.com' },
+};
+
+/** Every token key of section 8.1 that tokenValues gives; the two branding keys come from brandingValues. */
+const TOKEN_KEYS = [
+  'ENVIRONMENT',
+  'ACCOUNT_ID',
+  'SITE_DOMAIN',
+  'API_DOMAIN',
+  'PORTAL_DOMAIN',
+  'ADMIN_DOMAIN',
+  'PORTAL_ORIGIN',
+  'ADMIN_ORIGIN',
+  'API_ORIGIN',
+  'CORS_ORIGINS',
+  'CERTIFICATE_NAMES',
+  'CERTIFICATE_DOMAIN_NAME',
+  'CERTIFICATE_ALTERNATIVE_NAMES',
+  'PORTAL_CERTIFICATE_NAMES',
+  'PORTAL_CERTIFICATE_DOMAIN_NAME',
+  'PORTAL_CERTIFICATE_ALTERNATIVE_NAMES',
+  'ADMIN_CERTIFICATE_NAMES',
+  'ADMIN_CERTIFICATE_DOMAIN_NAME',
+  'ADMIN_CERTIFICATE_ALTERNATIVE_NAMES',
+  'CUSTOMER_CALLBACK_URLS',
+  'ADMIN_CALLBACK_URLS',
+  'CUSTOMER_LOGOUT_URLS',
+  'ADMIN_LOGOUT_URLS',
+  'CUSTOMER_LOGIN_HOST',
+  'ADMIN_LOGIN_HOST',
+  'CUSTOMER_LOGIN_DOMAIN',
+  'ADMIN_LOGIN_DOMAIN',
+  'MAIL_DOMAIN',
+  'MAIL_FROM',
+  'REPLY_TO',
+  'SES_TEST_RECIPIENTS',
+  'ALERT_EMAIL',
+  'AMPLIFY_RULES',
+  'AMPLIFY_HEADERS',
+  'PORTAL_RULES',
+  'ADMIN_RULES',
+  'PORTAL_HEADERS',
+  'ADMIN_HEADERS',
+  'SUBDOMAIN_SETTINGS',
+  'GITHUB_SUB',
+  'CUSTOMER_INVITE_SUBJECT',
+  'CUSTOMER_INVITE_MESSAGE',
+  'ADMIN_INVITE_SUBJECT',
+  'ADMIN_INVITE_MESSAGE',
+];
 
 /** Strict-Transport-Security of all three apps in both environments (section 8.4, Q6 decided). */
 const HSTS = 'max-age=31536000; includeSubDomains';
@@ -123,6 +176,22 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
     }
   });
 
+  it('sends the API to the custom sign-in hosts that site-login serves, and has no prefix domain', () => {
+    const { templates } = rendered[envName];
+    const hosts = LOGIN_HOSTS[envName];
+    const variables = app().Globals.Function.Environment.Variables;
+    expect([variables.CUSTOMER_LOGIN_DOMAIN, variables.ADMIN_LOGIN_DOMAIN]).toEqual([hosts.customer, hosts.admin]);
+    expect([variables.CUSTOMER_LOGIN_DOMAIN, variables.ADMIN_LOGIN_DOMAIN]).toEqual([env.customerLoginDomain, env.adminLoginDomain]);
+    const login = templates.login.doc.Resources;
+    expect([login.CustomerLoginDomain.Properties.Domain, login.AdminLoginDomain.Properties.Domain]).toEqual([
+      hosts.customer,
+      hosts.admin,
+    ]);
+    expect(resourcesOfType(app(), 'AWS::Cognito::UserPoolDomain')).toEqual([]);
+    expect(templates.app.text).not.toContain('UserPoolDomain');
+    for (const name of TEMPLATE_NAMES) expect(templates[name].text, name).not.toContain('amazoncognito.com');
+  });
+
   it('names exactly the hosts of the three certificates of section 8.1', () => {
     const values = tokenValues(env, shared);
     for (const [token, names] of Object.entries(CERTIFICATE_NAMES[envName])) {
@@ -177,7 +246,6 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
       theirs.adminLoginDomain,
       theirs.alertEmail,
       theirs.mailDomain,
-      ...[theirs.customerLoginPrefix, theirs.adminLoginPrefix].filter((prefix) => prefix !== undefined),
       ...theirs.redirectDomains,
       ...theirs.sesTestRecipients,
     ];
@@ -214,76 +282,6 @@ describe('the environment differences', () => {
   });
 });
 
-/** The login hosts of the fixture environment files, written out. */
-const FIXTURE_LOGIN = {
-  'with-prefixes': {
-    'msp-dev': {
-      prefixes: ['brakes-test-customers', 'brakes-test-staff'],
-      apiHosts: ['brakes-test-customers.auth.us-east-1.amazoncognito.com', 'brakes-test-staff.auth.us-east-1.amazoncognito.com'],
-      customHosts: ['auth.portal.test.brakes.example', 'auth.admin.test.brakes.example'],
-    },
-    'msp-prod': {
-      prefixes: ['brakes-customers', 'brakes-staff'],
-      apiHosts: ['brakes-customers.auth.us-east-1.amazoncognito.com', 'brakes-staff.auth.us-east-1.amazoncognito.com'],
-      customHosts: ['auth.portal.brakes.example', 'auth.admin.brakes.example'],
-    },
-  },
-  'without-prefixes': {
-    'msp-dev': {
-      prefixes: [],
-      apiHosts: ['auth.portal.test.brakes.example', 'auth.admin.test.brakes.example'],
-      customHosts: ['auth.portal.test.brakes.example', 'auth.admin.test.brakes.example'],
-    },
-    'msp-prod': {
-      prefixes: [],
-      apiHosts: ['auth.portal.brakes.example', 'auth.admin.brakes.example'],
-      customHosts: ['auth.portal.brakes.example', 'auth.admin.brakes.example'],
-    },
-  },
-} as const satisfies Record<string, Record<SiteEnvName, { prefixes: readonly string[]; apiHosts: readonly string[]; customHosts: readonly string[] }>>;
-
-describe.each(Object.keys(FIXTURE_LOGIN) as (keyof typeof FIXTURE_LOGIN)[])(
-  'the login switch, with the fixture environment files %s',
-  (folder) => {
-    let fixture: Record<SiteEnvName, EnvTemplates>;
-    beforeAll(async () => {
-      fixture = await loadTemplates('', join(FIXTURE_ENV_DIR, folder));
-    });
-
-    it.each(SITE_ENV_NAMES)('sends the API of %s to the expected login hosts, with or without the prefix domains', (envName) => {
-      const expected = FIXTURE_LOGIN[folder][envName];
-      const { env, templates } = fixture[envName];
-      expect([env.customerLoginPrefix, env.adminLoginPrefix].filter((prefix) => prefix !== undefined)).toEqual(
-        expected.prefixes,
-      );
-      const variables = templates.app.doc.Globals.Function.Environment.Variables;
-      expect([variables.CUSTOMER_LOGIN_DOMAIN, variables.ADMIN_LOGIN_DOMAIN]).toEqual(expected.apiHosts);
-      const prefixDomains = Object.fromEntries(resourcesOfType(templates.app.doc, 'AWS::Cognito::UserPoolDomain'));
-      const [customerPrefix, adminPrefix] = expected.prefixes;
-      expect(prefixDomains).toEqual(
-        customerPrefix === undefined
-          ? {}
-          : {
-              CustomerUserPoolDomain: {
-                Type: 'AWS::Cognito::UserPoolDomain',
-                Properties: { UserPoolId: { Ref: 'CustomerUserPool' }, Domain: customerPrefix, ManagedLoginVersion: 2 },
-              },
-              AdminUserPoolDomain: {
-                Type: 'AWS::Cognito::UserPoolDomain',
-                Properties: { UserPoolId: { Ref: 'AdminUserPool' }, Domain: adminPrefix, ManagedLoginVersion: 2 },
-              },
-            },
-      );
-      // The custom login domains are in site-login whether or not the prefixes are.
-      const login = templates.login.doc.Resources;
-      expect([login.CustomerLoginDomain.Properties.Domain, login.AdminLoginDomain.Properties.Domain]).toEqual(
-        expected.customHosts,
-      );
-      for (const name of TEMPLATE_NAMES) expect(templates[name].text, name).not.toContain('@@');
-    });
-  },
-);
-
 describe('render errors', () => {
   /** A source folder with the five templates, plain unless given, and an environment folder. */
   async function fixture(
@@ -314,21 +312,15 @@ describe('render errors', () => {
     expect(existsSync(outDir)).toBe(false);
   });
 
-  it('gives an environment without the login prefixes no prefix, no prefix domain and the custom login hosts, and fails on the prefix tokens', async () => {
-    const { outDir, ...options } = await fixture(
-      { app: 'Resources:\n  Domain: @@CUSTOMER_LOGIN_PREFIX@@\n' },
-      { customerLoginPrefix: undefined, adminLoginPrefix: undefined },
-    );
-    await expect(render(outDir, options)).rejects.toThrow(
-      'msp-prod: app.yaml line 2: the token @@CUSTOMER_LOGIN_PREFIX@@ has no value',
-    );
-    expect(existsSync(outDir)).toBe(false);
-    const env = readSiteEnv('msp-prod', options.envDir);
-    const values = tokenValues(env, shared);
-    for (const key of ['CUSTOMER_LOGIN_PREFIX', 'ADMIN_LOGIN_PREFIX']) expect(values[key], key).toBeUndefined();
-    expect(values.LOGIN_PREFIX_DOMAINS).toEqual({});
-    expect([values.CUSTOMER_LOGIN_DOMAIN, values.ADMIN_LOGIN_DOMAIN]).toEqual([env.customerLoginDomain, env.adminLoginDomain]);
-    expect([values.CUSTOMER_LOGIN_HOST, values.ADMIN_LOGIN_HOST]).toEqual([env.customerLoginDomain, env.adminLoginDomain]);
+  it('gives exactly the token keys of section 8.1, and fails on a source that still names a prefix token', async () => {
+    for (const envName of SITE_ENV_NAMES) {
+      expect(Object.keys(tokenValues(readSiteEnv(envName), shared)).sort(), envName).toEqual([...TOKEN_KEYS].sort());
+    }
+    for (const key of ['LOGIN_PREFIX_DOMAINS', 'CUSTOMER_LOGIN_PREFIX', 'ADMIN_LOGIN_PREFIX']) {
+      const { outDir, ...options } = await fixture({ app: `Resources:\n  Domain: @@${key}@@\n` });
+      await expect(render(outDir, options), key).rejects.toThrow(`msp-dev: app.yaml line 2: the token @@${key}@@ has no value`);
+      expect(existsSync(outDir), key).toBe(false);
+    }
   });
 
   it('fails on an "@@" left in the output, naming the line', async () => {

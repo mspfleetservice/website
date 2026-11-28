@@ -73,16 +73,15 @@
     },
     "favicon": {
       "enabledTypes": [
-        "ICO",
         "SVG"
       ]
     },
     "pageBackground": {
       "image": {
-        "enabled": true
+        "enabled": false
       },
       "lightMode": {
-        "color": "ffffffff"
+        "color": "edeef0ff"
       },
       "darkMode": {
         "color": "0f1b2aff"
@@ -404,7 +403,7 @@
       "languageSelector": {
         "enabled": false
       },
-      "displayGraphics": true,
+      "displayGraphics": false,
       "location": {
         "horizontal": "CENTER",
         "vertical": "CENTER"

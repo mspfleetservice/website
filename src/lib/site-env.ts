@@ -36,12 +36,6 @@ export interface SiteEnv {
   readonly adminLoginDomain: string;
   /** Host names that redirect to siteDomain: each "www." followed by siteDomain. */
   readonly redirectDomains: readonly string[];
-  /**
-   * The Cognito domain prefixes of the customer and the admin login, both or
-   * neither: a file has them only while its prefix domains exist.
-   */
-  readonly customerLoginPrefix?: string;
-  readonly adminLoginPrefix?: string;
   /** Where the alarms and the budget mail go. */
   readonly alertEmail: string;
   /** The domain the invitations are sent from. */
@@ -76,8 +70,6 @@ const SITE_ENV_FIELDS = [
   'customerLoginDomain',
   'adminLoginDomain',
   'redirectDomains',
-  'customerLoginPrefix',
-  'adminLoginPrefix',
   'alertEmail',
   'mailDomain',
   'sesTestRecipients',
@@ -85,15 +77,10 @@ const SITE_ENV_FIELDS = [
   'edgeFirewall',
 ] as const satisfies readonly (keyof SiteEnv)[];
 
-/** The two prefix fields, which a file has together or not at all. */
-const PREFIX_FIELDS = ['customerLoginPrefix', 'adminLoginPrefix'] as const satisfies readonly (keyof SiteEnv)[];
-
 const SHARED_ENV_FIELDS = ['region', 'githubOwner', 'githubOwnerId', 'githubRepo', 'githubRepoId'] as const satisfies readonly (keyof SharedEnv)[];
 
 const ACCOUNT_ID = /^\d{12}$/;
 const DOMAIN = /^[a-z0-9.-]+$/;
-/** A Cognito domain prefix: lowercase letters, digits and inner hyphens, 1 to 63 characters. */
-const PREFIX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** An AWS Region code, such as us-east-1. */
 const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 /** A GitHub account or repository name. */
@@ -163,16 +150,6 @@ export function checkSiteEnv(name: SiteEnvName, data: unknown): SiteEnv {
   const redirects = env['redirectDomains'];
   if (!Array.isArray(redirects) || redirects.some((domain) => domain !== `www.${String(siteDomain)}`)) {
     fail('redirectDomains', 'must be a list in which each domain is "www." followed by siteDomain');
-  }
-  if (PREFIX_FIELDS.some((field) => field in env)) {
-    for (const field of PREFIX_FIELDS) {
-      if (!(field in env)) fail(field, 'must be set while the other prefix is: a file has both prefixes or neither');
-      const prefix = env[field];
-      if (!isText(prefix) || !PREFIX.test(prefix)) {
-        fail(field, 'must be 1 to 63 of a to z, 0 to 9 and "-", starting and ending with a letter or a digit');
-      }
-    }
-    if (env['adminLoginPrefix'] === env['customerLoginPrefix']) fail('adminLoginPrefix', 'must differ from customerLoginPrefix');
   }
   if (!isCompanyAddress(env['alertEmail'])) fail('alertEmail', `must be an address ending in ${COMPANY_MAIL}`);
   if (!isText(env['mailDomain']) || !DOMAIN.test(env['mailDomain'])) fail('mailDomain', 'must hold only a to z, 0 to 9, "." and "-"');

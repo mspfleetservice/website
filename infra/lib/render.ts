@@ -13,10 +13,9 @@
  * "key: " or "- ", and becomes JSON.stringify(value), which is a valid YAML
  * scalar, list or mapping. A token that stands alone on its line, inside a
  * mapping, becomes one "name: value" line for each entry of its value, or no
- * line when the value has none; that is how the msp-dev SES test identities,
- * and the two prefix login domains of an environment file that still has the
- * prefixes, are written out in full, without Fn::ForEach or a condition. The
- * render fails, naming the cause, when a token has no value, when "@@" is left
+ * line when the value has none; that is how the msp-dev SES test identities
+ * are written out in full, without Fn::ForEach or a condition. The render
+ * fails, naming the cause, when a token has no value, when "@@" is left
  * anywhere in the output, and when the msp-prod sender address is not the
  * shop's own address.
  *
@@ -84,8 +83,13 @@ const BRANCH = 'main';
  */
 const HSTS = 'max-age=31536000; includeSubDomains';
 
-/** The rule that answers a path with no file with /404.html and status 404 (D43). */
-const NOT_FOUND_RULE = { Source: '/<*>', Target: '/404.html', Status: '404' } as const;
+/**
+ * The rule for a path with no file (D43): a 404 rewrite, "404-200" in
+ * Amplify's CustomRule, so the answer is status 404 with the app's own
+ * /404.html as its body, at the address asked for. Status "404" answers with a
+ * 302 to /404.html instead (a live check on msp-dev).
+ */
+const NOT_FOUND_RULE = { Source: '/<*>', Target: '/404.html', Status: '404-200' } as const;
 
 /** A redirect rule "intended for lasting changes" (D42). */
 const moved = (source: string, target: string) => ({ Source: source, Target: target, Status: '301' });
@@ -179,28 +183,6 @@ function certificateTokens(name: string, names: readonly string[]): Record<strin
 }
 
 /**
- * The prefix domains of the two user pools (section 8.4), by logical ID: one
- * AWS::Cognito::UserPoolDomain for each prefix the environment file has, with
- * ManagedLoginVersion 2, and none once the file has no prefixes (section 15,
- * step M7). The logical IDs and properties are those of the first build, so
- * the live domains are kept as they are.
- */
-function prefixDomains(env: SiteEnv): Record<string, unknown> {
-  const domains: Record<string, unknown> = {};
-  for (const [kind, prefix] of [
-    ['Customer', env.customerLoginPrefix],
-    ['Admin', env.adminLoginPrefix],
-  ] as const) {
-    if (prefix === undefined) continue;
-    domains[`${kind}UserPoolDomain`] = {
-      Type: 'AWS::Cognito::UserPoolDomain',
-      Properties: { UserPoolId: { Ref: `${kind}UserPool` }, Domain: prefix, ManagedLoginVersion: 2 },
-    };
-  }
-  return domains;
-}
-
-/**
  * Every token value of one environment (the key table of section 8.1).
  * Throws when the msp-prod sender address is not exactly the shop's address.
  */
@@ -210,11 +192,6 @@ export function tokenValues(env: SiteEnv, shared: SharedEnv): TokenValues {
   if (env.environment === 'msp-prod' && !mailFrom.includes(`<${business.email}>`)) {
     throw new Error(`msp-prod: MAIL_FROM ${JSON.stringify(mailFrom)} must send from the shop's address, ${business.email}`);
   }
-  // While the file has the prefixes, the API sends people to the prefix hosts,
-  // as the first build does; without them, to the custom login hosts. One
-  // switch, so the move and the removal of the prefix domains are one change.
-  const loginDomain = (prefix: string | undefined, customHost: string): string =>
-    prefix === undefined ? customHost : `${prefix}.auth.${shared.region}.amazoncognito.com`;
   const callbacks = (app: string): string[] => [`${apiOrigin}/api/auth/${app}/callback`];
   const logouts = (origin: string): string[] => [`${origin}/signed-out/`, `${origin}/signed-out/no-access/`];
   const subdomain = (domain: string): string => domain.slice(0, -`.${env.siteDomain}`.length);
@@ -237,13 +214,12 @@ export function tokenValues(env: SiteEnv, shared: SharedEnv): TokenValues {
     ADMIN_CALLBACK_URLS: callbacks('admin'),
     CUSTOMER_LOGOUT_URLS: logouts(portalOrigin),
     ADMIN_LOGOUT_URLS: logouts(adminOrigin),
+    // The Domain of each pool's custom login domain in site-login, and the
+    // host the API sends people to for that pool: the same host.
     CUSTOMER_LOGIN_HOST: env.customerLoginDomain,
     ADMIN_LOGIN_HOST: env.adminLoginDomain,
-    CUSTOMER_LOGIN_DOMAIN: loginDomain(env.customerLoginPrefix, env.customerLoginDomain),
-    ADMIN_LOGIN_DOMAIN: loginDomain(env.adminLoginPrefix, env.adminLoginDomain),
-    CUSTOMER_LOGIN_PREFIX: env.customerLoginPrefix,
-    ADMIN_LOGIN_PREFIX: env.adminLoginPrefix,
-    LOGIN_PREFIX_DOMAINS: prefixDomains(env),
+    CUSTOMER_LOGIN_DOMAIN: env.customerLoginDomain,
+    ADMIN_LOGIN_DOMAIN: env.adminLoginDomain,
     MAIL_DOMAIN: env.mailDomain,
     MAIL_FROM: mailFrom,
     REPLY_TO: business.email,

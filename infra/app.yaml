@@ -162,12 +162,6 @@ Resources:
         ReplyToEmailAddress: @@REPLY_TO@@
       DeletionProtection: ACTIVE
 
-  # The prefix login domains, CustomerUserPoolDomain and AdminUserPoolDomain
-  # (AWS::Cognito::UserPoolDomain, ManagedLoginVersion 2), only while the
-  # environment file has the prefixes: render.ts writes them here. The custom
-  # login domains are in the site-login stack (infra/login.yaml).
-  @@LOGIN_PREFIX_DOMAINS@@
-
   CustomerClient:
     Type: AWS::Cognito::UserPoolClient
     Properties:

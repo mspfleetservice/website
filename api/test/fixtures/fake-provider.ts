@@ -23,14 +23,11 @@ const readJson = (path: string): Record<string, unknown> =>
 /**
  * The configuration of a deployment, built from the environment files as the
  * template sets the variables (section 8.1): the two app origins, and the
- * login hosts, which are the prefix domains while the file still names their
- * prefixes and the custom login domains once it does not.
+ * custom login domain of each pool as its login host.
  */
 export function testConfig(file: 'msp-dev.json' | 'msp-prod.json' = 'msp-dev.json'): Config {
   const region = readJson('shared.json').region as string;
   const env = readJson(file);
-  const loginHost = (prefix: unknown, custom: unknown): string =>
-    typeof prefix === 'string' ? `${prefix}.auth.${region}.amazoncognito.com` : (custom as string);
   const variables: Record<ConfigVariable, string> = {
     TABLE_NAME: 'site-data',
     RECEIPTS_BUCKET: `site-receipts-${env.accountId as string}`,
@@ -39,10 +36,10 @@ export function testConfig(file: 'msp-dev.json' | 'msp-prod.json' = 'msp-dev.jso
     API_ORIGIN: `https://${env.apiDomain as string}`,
     CUSTOMER_POOL_ID: `${region}_CustPool1`,
     CUSTOMER_CLIENT_ID: '1example23456789customer',
-    CUSTOMER_LOGIN_DOMAIN: loginHost(env.customerLoginPrefix, env.customerLoginDomain),
+    CUSTOMER_LOGIN_DOMAIN: env.customerLoginDomain as string,
     ADMIN_POOL_ID: `${region}_StaffPool2`,
     ADMIN_CLIENT_ID: '1example23456789staff',
-    ADMIN_LOGIN_DOMAIN: loginHost(env.adminLoginPrefix, env.adminLoginDomain),
+    ADMIN_LOGIN_DOMAIN: env.adminLoginDomain as string,
     AWS_REGION: region,
   };
   return readConfig(variables);

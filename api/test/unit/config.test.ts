@@ -18,14 +18,6 @@ const region = shared.region as string;
 /** The variable the first build read for the marketing site's origin, written so that a search for it finds no reader. */
 const OLD_SITE_VARIABLE = ['SITE', 'ORIGIN'].join('_');
 
-/**
- * The managed-login host of a pool as the template sets it (section 8.1): the
- * prefix domain while the environment file still names a prefix, otherwise
- * the custom login domain.
- */
-const loginHost = (prefix: unknown, custom: unknown): string =>
-  typeof prefix === 'string' ? `${prefix}.auth.${region}.amazoncognito.com` : (custom as string);
-
 /** A complete environment as the template sets it for one deployment. */
 function environment(file: 'msp-dev.json' | 'msp-prod.json'): Record<ConfigVariable, string> {
   const env = readJson(file);
@@ -37,10 +29,10 @@ function environment(file: 'msp-dev.json' | 'msp-prod.json'): Record<ConfigVaria
     API_ORIGIN: `https://${env.apiDomain as string}`,
     CUSTOMER_POOL_ID: `${region}_CustPool1`,
     CUSTOMER_CLIENT_ID: '1example23456789customer',
-    CUSTOMER_LOGIN_DOMAIN: loginHost(env.customerLoginPrefix, env.customerLoginDomain),
+    CUSTOMER_LOGIN_DOMAIN: env.customerLoginDomain as string,
     ADMIN_POOL_ID: `${region}_StaffPool2`,
     ADMIN_CLIENT_ID: '1example23456789staff',
-    ADMIN_LOGIN_DOMAIN: loginHost(env.adminLoginPrefix, env.adminLoginDomain),
+    ADMIN_LOGIN_DOMAIN: env.adminLoginDomain as string,
     AWS_REGION: region,
   };
 }
@@ -113,11 +105,7 @@ describe('readConfig', () => {
   it('reads the custom login domains of each environment as the login hosts', () => {
     for (const file of ['msp-dev.json', 'msp-prod.json'] as const) {
       const env = readJson(file);
-      const config = readConfig({
-        ...environment(file),
-        CUSTOMER_LOGIN_DOMAIN: env.customerLoginDomain as string,
-        ADMIN_LOGIN_DOMAIN: env.adminLoginDomain as string,
-      });
+      const config = readConfig(environment(file));
       expect(config.customer.loginDomain).toBe(env.customerLoginDomain);
       expect(config.admin.loginDomain).toBe(env.adminLoginDomain);
     }

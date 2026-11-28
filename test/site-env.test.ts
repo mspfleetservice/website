@@ -1,8 +1,9 @@
 /**
  * src/lib/site-env.ts: both real environment files and the shared file load
  * as written, with the hosts of section 1.5 of the portal specification; a
- * copy with one rule of section 1.5 broken fails with that field's name; the
- * two login prefixes load together or not at all; an unknown name fails.
+ * copy with one rule of section 1.5 broken fails with that field's name; a
+ * Cognito login prefix is not a field of either file, since sign-in is only
+ * on the custom login hosts; an unknown name fails.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -79,8 +80,6 @@ describe('the real files', () => {
       'auth.portal.mspfleetservice.com',
       'auth.admin.mspfleetservice.com',
     ]);
-    expect([dev.customerLoginPrefix, dev.adminLoginPrefix]).toEqual(['mspfleetservice-dev-customers', 'mspfleetservice-dev-staff']);
-    expect('customerLoginPrefix' in prod || 'adminLoginPrefix' in prod).toBe(false);
     expect(dev.redirectDomains).toEqual([]);
     expect(prod.redirectDomains).toEqual([`www.${prod.siteDomain}`]);
     expect(dev.sesTestRecipients).toHaveLength(3);
@@ -140,20 +139,8 @@ describe('a copy of an environment file', () => {
     ['a redirect domain that is not "www." and the site domain', 'msp-prod', (env) => (env['redirectDomains'] = ['www2.shop.example']), 'redirectDomains'],
     ['a second, wrong redirect domain', 'msp-prod', (env) => (env['redirectDomains'] = [`www.${String(env['siteDomain'])}`, 'shop.example']), 'redirectDomains'],
     ['redirect domains that are not a list', 'msp-prod', (env) => (env['redirectDomains'] = `www.${String(env['siteDomain'])}`), 'redirectDomains'],
-    ['a customer prefix that starts with a hyphen', 'msp-dev', (env) => (env['customerLoginPrefix'] = '-customers'), 'customerLoginPrefix'],
-    ['a customer prefix that ends with a hyphen', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'customers-'), 'customerLoginPrefix'],
-    ['a customer prefix of 64 characters', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'a'.repeat(64)), 'customerLoginPrefix'],
-    ['an empty customer prefix', 'msp-dev', (env) => (env['customerLoginPrefix'] = ''), 'customerLoginPrefix'],
-    ['an admin prefix with capitals', 'msp-dev', (env) => (env['adminLoginPrefix'] = 'Staff'), 'adminLoginPrefix'],
-    ['an admin prefix with a dot', 'msp-dev', (env) => (env['adminLoginPrefix'] = 'shop.staff'), 'adminLoginPrefix'],
-    ['no admin prefix', 'msp-dev', (env) => delete env['adminLoginPrefix'], 'adminLoginPrefix'],
-    ['a customer prefix alone', 'msp-dev', (env) => delete env['adminLoginPrefix'], 'adminLoginPrefix'],
-    ['an admin prefix alone', 'msp-dev', (env) => delete env['customerLoginPrefix'], 'customerLoginPrefix'],
-    ['an admin prefix that is not text, alone', 'msp-prod', (env) => {
-      delete env['customerLoginPrefix'];
-      env['adminLoginPrefix'] = 7;
-    }, 'customerLoginPrefix'],
-    ['two equal prefixes', 'msp-dev', (env) => (env['adminLoginPrefix'] = env['customerLoginPrefix']), 'adminLoginPrefix'],
+    ['a customer login prefix', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'example-customers'), 'customerLoginPrefix'],
+    ['an admin login prefix', 'msp-prod', (env) => (env['adminLoginPrefix'] = 'example-staff'), 'adminLoginPrefix'],
     ['an alert address at another domain', 'msp-dev', (env) => (env['alertEmail'] = 'alerts@example.com'), 'alertEmail'],
     ['an alert address with no local part', 'msp-prod', (env) => (env['alertEmail'] = String(env['alertEmail']).replace(/^[^@]+/, '')), 'alertEmail'],
     ['an alert address with a space', 'msp-prod', (env) => (env['alertEmail'] = `a b${String(env['alertEmail']).slice(String(env['alertEmail']).indexOf('@'))}`), 'alertEmail'],
@@ -187,21 +174,9 @@ describe('a copy of an environment file', () => {
     env['mailDomain'] = 'mail-test.example';
   };
 
-  /** No login prefixes, as a file has once its prefix domains are gone. */
-  const noPrefixes = (env: Fields): void => {
-    delete env['customerLoginPrefix'];
-    delete env['adminLoginPrefix'];
-  };
-
   const accepted: [string, SiteEnvName, (env: Fields) => void][] = [
-    ['a customer prefix of 63 characters', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'a'.repeat(63))],
-    ['a customer prefix of 1 character', 'msp-dev', (env) => (env['customerLoginPrefix'] = 'a')],
-    ['an admin prefix of 63 characters with inner hyphens', 'msp-dev', (env) => (env['adminLoginPrefix'] = `s${'-'.repeat(61)}9`)],
-    ['an admin prefix of 1 digit', 'msp-dev', (env) => (env['adminLoginPrefix'] = '7')],
     ['hyphenated site, API, redirect and mail domains', 'msp-prod', hyphenated],
     ['hyphenated site, API and mail domains, no redirect', 'msp-dev', hyphenated],
-    ['no login prefixes', 'msp-dev', noPrefixes],
-    ['no login prefixes, in msp-prod', 'msp-prod', noPrefixes],
   ];
 
   it.each(accepted)('loads with %s', (_, name, change) => {
@@ -232,8 +207,8 @@ describe('a copy of an environment file', () => {
     expect(readChanged('msp-dev', (env) => (env['adminLoginDomain'] = 'auth.shop.example'))).toThrow(
       'infra/env/msp-dev.json: adminLoginDomain must be "auth." followed by adminDomain',
     );
-    expect(readChanged('msp-dev', (env) => delete env['customerLoginPrefix'])).toThrow(
-      'infra/env/msp-dev.json: customerLoginPrefix must be set while the other prefix is: a file has both prefixes or neither',
+    expect(readChanged('msp-dev', (env) => (env['customerLoginPrefix'] = 'example-customers'))).toThrow(
+      'infra/env/msp-dev.json: customerLoginPrefix is not a known field',
     );
     expect(readChanged('msp-prod', (env) => (env['edgeFirewall'] = true))).toThrow(
       'infra/env/msp-prod.json: edgeFirewall must be false: no template has an edge firewall',

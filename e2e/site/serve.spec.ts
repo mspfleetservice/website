@@ -2,9 +2,10 @@
  * e2e/serve.mjs, the test server, answers as each Amplify app does (section
  * 9.3 of the portal specification): a folder URL from its index.html, a
  * folder without its slash with a 301, a path with no file with that app's
- * 404.html and status 404, and that app's section 8.4 headers on every
- * answer. The browser tests rely on it, so it is checked here, against the
- * three servers, once, in site-chromium-desktop.
+ * 404.html and status 404 and no redirect, as the not-found rule with status
+ * 404-200 answers, and that app's section 8.4 headers on every answer. The
+ * browser tests rely on it, so it is checked here, against the three servers,
+ * once, in site-chromium-desktop.
  */
 import type { APIResponse } from '@playwright/test';
 import type { SiteEnv } from '../../src/lib/site-env.ts';

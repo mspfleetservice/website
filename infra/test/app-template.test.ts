@@ -76,15 +76,11 @@ const COGNITO_DEFAULTS: Json = JSON.parse(
 const MARK = readFileSync(new URL('../../public/favicon.svg', import.meta.url));
 
 /**
- * The host the API sends people to for one pool (section 8.1): the prefix
- * host while the environment file has the prefix, the custom login host once
- * it has none.
+ * The rule that answers a path with no file with status 404 and the app's own
+ * /404.html (section 8.4, D43): a 404 rewrite, "404-200", never the "404"
+ * redirect, which answers with a 302 to /404.html.
  */
-const loginDomain = (prefix: string | undefined, customHost: string): string =>
-  prefix === undefined ? customHost : `${prefix}.auth.${region}.amazoncognito.com`;
-
-/** The rule that answers a path with no file with /404.html (section 8.4, D43). */
-const NOT_FOUND = { Source: '/<*>', Target: '/404.html', Status: '404' };
+const NOT_FOUND = { Source: '/<*>', Target: '/404.html', Status: '404-200' };
 
 /** One Amplify custom header, as the custom-header YAML reads. */
 const header = (key: string, value: string) => ({ key, value });
@@ -130,10 +126,10 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
       API_ORIGIN: `https://${env().apiDomain}`,
       CUSTOMER_POOL_ID: { Ref: 'CustomerUserPool' },
       CUSTOMER_CLIENT_ID: { Ref: 'CustomerClient' },
-      CUSTOMER_LOGIN_DOMAIN: loginDomain(env().customerLoginPrefix, env().customerLoginDomain),
+      CUSTOMER_LOGIN_DOMAIN: env().customerLoginDomain,
       ADMIN_POOL_ID: { Ref: 'AdminUserPool' },
       ADMIN_CLIENT_ID: { Ref: 'AdminClient' },
-      ADMIN_LOGIN_DOMAIN: loginDomain(env().adminLoginPrefix, env().adminLoginDomain),
+      ADMIN_LOGIN_DOMAIN: env().adminLoginDomain,
     });
     expect(variables).not.toHaveProperty('SITE_ORIGIN');
     const deployed: Record<string, string> = { AWS_REGION: region };
@@ -144,8 +140,10 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     }
     const config = readConfig(deployed);
     expect(config.receiptsBucket).toBe(`site-receipts-${env().accountId}`);
-    expect(config.customer.loginDomain).toBe(loginDomain(env().customerLoginPrefix, env().customerLoginDomain));
-    expect(config.admin.loginDomain).toBe(loginDomain(env().adminLoginPrefix, env().adminLoginDomain));
+    // The API sends people to the custom sign-in hosts, the Domain of each
+    // pool's login domain in site-login (section 8.1).
+    expect(config.customer.loginDomain).toBe(env().customerLoginDomain);
+    expect(config.admin.loginDomain).toBe(env().adminLoginDomain);
   });
 
   it('sets up both user pools as section 8.4 says', () => {
@@ -174,21 +172,14 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     expect(admin.Policies.PasswordPolicy).toEqual({ MinimumLength: 8, ...noRules, TemporaryPasswordValidityDays: 7 });
   });
 
-  it('gives each pool its prefix domain only while the file has the prefixes, and its client and branding', () => {
-    const domains = resourcesOfType(doc(), 'AWS::Cognito::UserPoolDomain').map(([id]) => id);
-    const hasPrefixes = env().customerLoginPrefix !== undefined;
-    expect(domains).toEqual(hasPrefixes ? ['CustomerUserPoolDomain', 'AdminUserPoolDomain'] : []);
-    // msp-prod is built on the custom login hosts from its start (section 15).
-    if (envName === 'msp-prod') expect(hasPrefixes).toBe(false);
-    for (const [kind, prefix, origin] of [
-      ['Customer', env().customerLoginPrefix, `https://${env().portalDomain}`],
-      ['Admin', env().adminLoginPrefix, `https://${env().adminDomain}`],
+  it('gives each pool its client and branding, and no login domain: those are in site-login', () => {
+    expect(resourcesOfType(doc(), 'AWS::Cognito::UserPoolDomain')).toEqual([]);
+    expect(rendered[envName].templates.app.text).not.toContain('amazoncognito.com');
+    for (const [kind, origin] of [
+      ['Customer', `https://${env().portalDomain}`],
+      ['Admin', `https://${env().adminDomain}`],
     ] as const) {
       const pool = { Ref: `${kind}UserPool` };
-      if (prefix !== undefined) {
-        // The properties of the first build, so the live domain is kept.
-        expect(props(`${kind}UserPoolDomain`)).toEqual({ UserPoolId: pool, Domain: prefix, ManagedLoginVersion: 2 });
-      }
       // Every property, so any added one fails: the access and ID tokens keep
       // their 60-minute default, and the client has no name.
       expect(props(`${kind}Client`)).toEqual({
@@ -623,9 +614,12 @@ const DESIGN_COLORS: Record<string, string> = Object.fromEntries(
  * The settings the shop changes from Cognito's defaults, each with the
  * DESIGN.md token it takes (section 6.3): the primary button black with white
  * words, the links ink and the focus black on the light page; the mirror,
- * white, on the dark one, as --focus is white on a dark band.
+ * white, on the dark one, as --focus is white on a dark band. The light page
+ * ground is steel, so the white form stands on it as a white panel stands on
+ * the site's steel band; the dark ground stays Cognito's.
  */
 const SHOP_COLORS: Record<string, string> = {
+  'components.pageBackground.lightMode.color': 'steel',
   'components.primaryButton.lightMode.defaults.backgroundColor': 'black',
   'components.primaryButton.lightMode.hover.backgroundColor': 'black',
   'components.primaryButton.lightMode.active.backgroundColor': 'black',
@@ -643,8 +637,18 @@ const SHOP_COLORS: Record<string, string> = {
   'componentClasses.focusState.darkMode.borderColor': 'white',
 };
 
-/** The one change that is not a color: Cognito's defaults hide the form logo, and D38 shows the mark there. */
-const SHOP_SWITCHES: Record<string, Json> = { 'components.form.logo.enabled': true };
+/**
+ * The changes that are not colors: Cognito's defaults hide the form logo, and
+ * D38 shows the mark there; and none of Cognito's own pictures shows: not its
+ * picture behind the form (the ground is a color), not its graphics on the
+ * form's steps, and not its ICO favicon beside the shop's SVG mark.
+ */
+const SHOP_SWITCHES: Record<string, Json> = {
+  'components.form.logo.enabled': true,
+  'components.pageBackground.image.enabled': false,
+  'categories.form.displayGraphics': false,
+  'components.favicon.enabledTypes': ['SVG'],
+};
 
 /** Every leaf of a settings object by its dotted path; a list is one leaf. */
 function leaves(value: Json, path = ''): [string, Json][] {
@@ -652,12 +656,36 @@ function leaves(value: Json, path = ''): [string, Json][] {
   return Object.entries(value).flatMap(([key, entry]) => leaves(entry, path === '' ? key : `${path}.${key}`));
 }
 
-/** The value at a dotted path of the settings; fails the test when the path is not there. */
+/** The value at a dotted path of the settings, or undefined when the path is not there. */
+const valueAt = (path: string): Json => path.split('.').reduce<Json>((node, key) => node?.[key], BRANDING_SETTINGS);
+
+/** The color at a dotted path of the settings; fails the test when the path is not there. */
 function setting(path: string): string {
-  const value = path.split('.').reduce<Json>((node, key) => node?.[key], BRANDING_SETTINGS);
+  const value = valueAt(path);
   expect(value, path).toBeTypeOf('string');
   return value;
 }
+
+/**
+ * The switches that keep each of Cognito's default pictures off the sign-in
+ * pages, by asset category: each must be false. The header and the footer,
+ * with their logos and backgrounds, are off in Cognito's defaults; the
+ * picture behind the form and the graphics on the form's steps are switched
+ * off by the shop (SHOP_SWITCHES).
+ */
+const PICTURE_SWITCHES: Record<string, string[]> = {
+  PAGE_BACKGROUND: ['components.pageBackground.image.enabled'],
+  FORM_BACKGROUND: ['components.form.backgroundImage.enabled'],
+  PAGE_HEADER_BACKGROUND: ['categories.global.pageHeader.enabled', 'components.pageHeader.backgroundImage.enabled'],
+  PAGE_HEADER_LOGO: ['categories.global.pageHeader.enabled', 'components.pageHeader.logo.enabled'],
+  PAGE_FOOTER_BACKGROUND: ['categories.global.pageFooter.enabled', 'components.pageFooter.backgroundImage.enabled'],
+  PAGE_FOOTER_LOGO: ['categories.global.pageFooter.enabled', 'components.pageFooter.logo.enabled'],
+  EMAIL_GRAPHIC: ['categories.form.displayGraphics'],
+  SMS_GRAPHIC: ['categories.form.displayGraphics'],
+  AUTH_APP_GRAPHIC: ['categories.form.displayGraphics'],
+  PASSWORD_GRAPHIC: ['categories.form.displayGraphics'],
+  PASSKEY_GRAPHIC: ['categories.form.displayGraphics'],
+};
 
 /** WCAG 2.2 relative luminance of an opaque rrggbbaa color. */
 function luminance(color: string): number {
@@ -677,11 +705,11 @@ function contrast(a: string, b: string): number {
 const MODES = ['lightMode', 'darkMode'] as const;
 const BUTTON_STATES = ['defaults', 'hover', 'active'] as const;
 const LINK_STATES = ['defaults', 'hover'] as const;
-/** The two surfaces a link sits on in each mode: the form and the page around it. */
+/** The two surfaces a link or the page text sits on in each mode: the form and the page around it. */
 const surfaces = (mode: string) => [`components.form.${mode}.backgroundColor`, `components.pageBackground.${mode}.color`];
 
 describe('the sign-in page branding (D38)', () => {
-  it('copies the read of Cognito merged defaults key by key and changes only the shop colors and the form logo switch', () => {
+  it('copies the read of Cognito merged defaults key by key and changes only the shop colors and switches', () => {
     expect(COGNITO_DEFAULTS.UseCognitoProvidedValues).toBe(true);
     const defaults = new Map(leaves(COGNITO_DEFAULTS.Settings));
     const ours = new Map(leaves(BRANDING_SETTINGS));
@@ -697,7 +725,7 @@ describe('the sign-in page branding (D38)', () => {
     const tokens = new Map(Object.entries(DESIGN_COLORS).map(([name, value]) => [value, name]));
     const defaults = new Map(leaves(COGNITO_DEFAULTS.Settings));
     const changedColors = leaves(BRANDING_SETTINGS).filter(
-      ([path, value]) => /Color$/.test(path) && !same(value, defaults.get(path)),
+      ([path, value]) => /color$/i.test(path) && !same(value, defaults.get(path)),
     );
     expect(changedColors.map(([path]) => path).sort()).toEqual(Object.keys(SHOP_COLORS).sort());
     for (const [path, value] of changedColors) {
@@ -730,6 +758,17 @@ describe('the sign-in page branding (D38)', () => {
     }
   });
 
+  it('gives the page text at least 4.5:1 on the form and on the page ground in both modes (WCAG 1.4.3)', () => {
+    for (const mode of MODES) {
+      for (const text of ['bodyColor', 'headingColor', 'descriptionColor']) {
+        const color = `components.pageText.${mode}.${text}`;
+        for (const surface of surfaces(mode)) {
+          expect(contrast(setting(color), setting(surface)), `${color} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
   it('gives the primary button and the focus ring at least 3:1 against what they sit on in both modes (WCAG 1.4.11)', () => {
     for (const mode of MODES) {
       for (const state of BUTTON_STATES) {
@@ -742,6 +781,26 @@ describe('the sign-in page branding (D38)', () => {
       for (const surface of [...surfaces(mode), `componentClasses.input.${mode}.defaults.backgroundColor`]) {
         expect(contrast(setting(focus), setting(surface)), `${focus} on ${surface}`).toBeGreaterThanOrEqual(3);
       }
+    }
+  });
+
+  it.each(SITE_ENV_NAMES)("shows none of Cognito's own pictures in %s: each is the shop's mark or switched off", (envName) => {
+    const { doc } = rendered[envName].templates.app;
+    const marks: string[] = resource(doc, 'CustomerBranding').Properties.Assets.map((asset: Json) => asset.Category);
+    expect(marks).toEqual(['FORM_LOGO', 'FAVICON_SVG']);
+    // Every category Cognito has a default picture for is named here, so one it adds fails.
+    const categories = new Set<string>(COGNITO_DEFAULTS.Assets.map((asset: Json) => asset.Category));
+    expect([...categories].sort()).toEqual(
+      [...marks, ...Object.keys(PICTURE_SWITCHES), 'FAVICON_ICO', 'IDP_BUTTON_ICON'].sort(),
+    );
+    for (const [category, switches] of Object.entries(PICTURE_SWITCHES)) {
+      for (const path of switches) expect(valueAt(path), `${category}: ${path}`).toBe(false);
+    }
+    // Only the shop's SVG mark is a favicon, as on the site, never Cognito's ICO.
+    expect(valueAt('components.favicon.enabledTypes')).toEqual(['SVG']);
+    // An identity provider's button icon shows only beside an external provider, and neither client has one.
+    for (const client of ['CustomerClient', 'AdminClient']) {
+      expect(resource(doc, client).Properties.SupportedIdentityProviders, client).toEqual(['COGNITO']);
     }
   });
 

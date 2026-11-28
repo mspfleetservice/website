@@ -111,8 +111,6 @@ const EXCLUDED_ACTIONS: Record<string, string[]> = {
     's3:PutObjectLockConfiguration',
   ],
   'AWS::Logs::LogGroup': ['s3:REST.PUT.OBJECT'],
-  // No IAM action of these names: API Gateway authorizes tagging as PUT and DELETE on /tags/*.
-  'AWS::ApiGatewayV2::Stage': ['apigateway:TagResource', 'apigateway:UntagResource'],
   // A customer-managed runtime alias, which the stack never uses.
   'AWS::Lambda::Function': ['lambda:AssociateRuntimeAlias'],
   // Denied on "*" by section 8.2, so no role's boundary can be removed.
@@ -330,12 +328,22 @@ describe.each(SITE_ENV_NAMES)('bootstrap.yaml of %s', (envName) => {
   });
 
   it('lets site-cfn do every handler action of site-app, minus the exclusions, and nothing else', () => {
-    const own = allows('CfnRole').filter((statement) => !['ReadFunctionCode', 'PassAppRoles', 'CognitoEmailRole', 'ApiGatewayRole'].includes(statement.sid as string));
+    const own = allows('CfnRole').filter(
+      (statement) => !['SamTransform', 'ReadFunctionCode', 'PassAppRoles', 'CognitoEmailRole', 'ApiGatewayRole'].includes(statement.sid as string),
+    );
     const granted = lower(own.flatMap((statement) => statement.actions));
     for (const action of required) expect(granted.has(action), action).toBe(true);
     for (const action of granted) expect(required.has(action), `${action} is in no handler list`).toBe(true);
     const all = lower(allows('CfnRole').flatMap((statement) => statement.actions));
     for (const action of forbidden) expect(all.has(action), action).toBe(false);
+  });
+
+  it('lets site-cfn run the SAM transform, and make a change set of nothing else', () => {
+    // A change set made with this role as its service role runs the transform as this role.
+    const changeSets = allows('CfnRole').filter((statement) => statement.actions.some((action) => action.toLowerCase().startsWith('cloudformation:')));
+    expect(changeSets.map((statement) => [statement.sid, statement.actions, statement.resources])).toEqual([
+      ['SamTransform', ['cloudformation:CreateChangeSet'], [sub('arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31')]],
+    ]);
   });
 
   it('grants an action on any resource only where it has no resource type', () => {

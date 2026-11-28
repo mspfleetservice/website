@@ -98,6 +98,15 @@ Resources:
   # left out, because no request is ever authorized against it.
   CfnRole:
     Type: AWS::IAM::Role
+    # cfn-lint's list of IAM actions (W3037) does not hold
+    # apigateway:TagResource and apigateway:UntagResource, which API Gateway
+    # asks for when a stage is tagged. The template test checks every action
+    # of this role against the resource handlers' own lists instead.
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks:
+            - W3037
     Properties:
       RoleName: site-cfn
       AssumeRolePolicyDocument:
@@ -138,6 +147,12 @@ Resources:
                   - apigateway:POST
                   - apigateway:PUT
                   - apigateway:RemoveCertificateFromDomain
+                  # The stage handler tags the stage it creates, and API Gateway
+                  # authorizes that as this action on the stage: without it the
+                  # first create stopped with "not authorized to perform:
+                  # apigateway:TagResource on resource: …/apis/<id>/stages".
+                  - apigateway:TagResource
+                  - apigateway:UntagResource
                 Resource:
                   - !Sub arn:aws:apigateway:${AWS::Region}::/apis
                   - !Sub arn:aws:apigateway:${AWS::Region}::/apis/*
@@ -323,6 +338,16 @@ Resources:
                   - logs:PutIndexPolicy
                   - logs:PutResourcePolicy
                 Resource: "*"
+              # A change set that names this role as its service role runs the
+              # SAM transform as this role, so it needs the grant the deploy
+              # role has: without it the first create of site-app stopped with
+              # "site-cfn/AWSCloudFormation is not authorized to perform:
+              # cloudformation:CreateChangeSet" on the transform
+              # (https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/security_iam_id-based-policy-examples.html).
+              - Sid: SamTransform
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
               - Sid: ReadFunctionCode
                 Effect: Allow
                 Action:

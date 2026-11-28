@@ -76,7 +76,7 @@ describe('the real files', () => {
       region: 'us-east-1',
       githubOwner: 'mspfleetservice',
       githubOwnerId: 360893624,
-      githubRepo: 'mspfleetservice.github.io',
+      githubRepo: 'website',
       githubRepoId: 1471045375,
     });
   });

@@ -1,0 +1,23 @@
+# Weekly version updates for the actions of the workflows and for the npm
+# packages of the workspace (section 8.5 of the specification). Dependabot
+# opens pull requests; the developer reviews and merges them.
+#
+# pnpm installs a version only once it has been published for 7 days
+# (minimumReleaseAge in pnpm-workspace.yaml), and Dependabot's own default
+# wait is 3 days, so each ecosystem waits 7 days before it proposes a new
+# version (https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#cooldown-).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

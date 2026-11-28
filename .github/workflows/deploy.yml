@@ -1,46 +1,411 @@
-# Astro's workflow for GitHub Pages, as published in
-# https://docs.astro.build/en/guides/deploy/github/
-# withastro/action finds pnpm-lock.yaml and installs the pnpm version named in
-# the packageManager field of package.json.
-name: Deploy to GitHub Pages
+# Build once, deploy the same files twice (section 8.5 of the specification).
+#
+# The build job builds and tests the sites of both environments, the API
+# bundles and the rendered stack templates, with no AWS credentials, and
+# uploads them as one artifact, release. deploy-dev deploys that artifact to
+# msp-dev; deploy-prod deploys the same artifact to msp-prod once the owner
+# approves it in the run (the required reviewer of the msp-prod environment).
+# The deploy jobs check out no code and install no packages, so no package
+# code ever runs with AWS credentials.
+#
+# Every action is pinned to the full commit SHA of its release tag, with the
+# version in a trailing comment, and the token gets the least it needs
+# (https://docs.github.com/en/actions/reference/security/secure-use). No
+# expression is written into a script: each value reaches the shell through
+# env, as the same guide asks for untrusted input.
+name: Build and deploy
 
 on:
-  # Trigger the workflow every time you push to the `main` branch
-  # Using a different branch name? Replace `main` with your branch’s name
   push:
-    branches: [ main ]
-  # Allows you to run this workflow manually from the Actions tab on GitHub.
+    branches: [main]
   workflow_dispatch:
 
-# Allow this job to clone the repo and create a page deployment
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+# bash with -o pipefail, so a failure inside a pipeline fails the step
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+defaults:
+  run:
+    shell: bash
+
+# No workflow-level concurrency: each deploy job has its own group, so a
+# deploy-prod that waits for approval never holds up msp-dev.
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    # DynamoDB local for the store contract tests, pinned by digest. The job
+    # runs on the runner itself, so the port is mapped to the runner and the
+    # tests reach it on localhost.
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86 # 3.3.2
+        ports:
+          - 8000:8000
     steps:
-      - name: Checkout your repository using git
-        uses: actions/checkout@v7
-      - name: Install, build, and upload your site
-        uses: withastro/action@v6
-        # with:
-          # path: . # The root location of your Astro project inside the repository. (optional)
-          # node-version: 24 # The specific version of Node that should be used to build your site. Defaults to 24. (optional)
-          # package-manager: pnpm@latest # The Node package manager that should be used to install dependencies and build your site. Automatically detected based on your lockfile. (optional)
-          # build-cmd: pnpm run build # The command to run to build your site. Runs the package build script/task by default. (optional)
-        # env:
-          # PUBLIC_POKEAPI: 'https://pokeapi.co/api/v2' # Use single quotation marks for the variable value. (optional)
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-  deploy:
+      - name: Set up Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          # No dependency cache: every run installs from the lockfile.
+          package-manager-cache: false
+
+      # Corepack, which ships with Node 24, runs the pnpm version that the
+      # packageManager field of package.json names.
+      - name: Set up pnpm from packageManager
+        run: |
+          corepack enable pnpm
+          pnpm --version
+
+      - name: Install the packages
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the types
+        run: pnpm check
+
+      - name: Render the stack templates
+        run: pnpm render
+
+      - name: Build the msp-dev site
+        env:
+          SITE_ENV: msp-dev
+        run: |
+          pnpm build
+          pnpm validate
+          mkdir -p build/site && mv dist build/site/msp-dev
+
+      - name: Build the msp-prod site
+        env:
+          SITE_ENV: msp-prod
+        run: |
+          pnpm build
+          pnpm validate
+          mkdir -p build/site && mv dist build/site/msp-prod
+
+      - name: Build the API
+        run: pnpm --filter api build
+
+      # The tests read the shipped files: the built site in TEST_DIST_DIR and
+      # the rendered templates in TEST_INFRA_DIR.
+      - name: Test the site and the templates, with coverage (msp-prod)
+        env:
+          TEST_DIST_DIR: build/site/msp-prod
+          SITE_ENV: msp-prod
+          TEST_INFRA_DIR: infra/build
+        run: pnpm test:coverage
+
+      - name: Test the site and the templates (msp-dev)
+        env:
+          TEST_DIST_DIR: build/site/msp-dev
+          SITE_ENV: msp-dev
+          TEST_INFRA_DIR: infra/build
+        run: pnpm test
+
+      - name: Test the API, with coverage
+        run: pnpm --filter api test:coverage
+
+      # https://pipx.pypa.io/stable/reference/examples.html
+      - name: Lint the eight rendered templates
+        run: pipx run --spec cfn-lint==1.60.1 cfn-lint infra/build/msp-dev/*.yaml infra/build/msp-prod/*.yaml
+
+      - name: Test the store against DynamoDB local
+        env:
+          DYNAMODB_ENDPOINT: http://localhost:8000
+        run: pnpm test:contract
+
+      - name: Install the browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      # Playwright serves build/site/msp-prod, because CI is set.
+      - name: Test in the browsers
+        run: pnpm test:e2e
+
+      # Amplify takes the contents of the build output zipped, not its folder
+      # (https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html).
+      - name: Zip the two sites
+        run: cd build/site/msp-dev && zip -r -X ../../site-msp-dev.zip . && cd ../msp-prod && zip -r -X ../../site-msp-prod.zip .
+
+      # From the repository root, so that every listed path is relative to it.
+      - name: Write the checksum list
+        run: |
+          {
+            sha256sum build/site-msp-dev.zip build/site-msp-prod.zip
+            find api/dist infra/build -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+          } > build/SHA256SUMS
+          cat build/SHA256SUMS
+
+      # The paths share the repository root, so the artifact keeps them as
+      # they are here, and a download into the workspace puts them back.
+      - name: Upload the release artifact
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            build/site-msp-dev.zip
+            build/site-msp-prod.zip
+            build/SHA256SUMS
+            api/dist/
+            infra/build/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Record the artifact digest
+        env:
+          DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          printf 'Artifact `release`, SHA-256 digest: `%s`\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-dev:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    environment: msp-dev
+    concurrency:
+      group: deploy-msp-dev
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      # No pager for the AWS CLI's output
+      # (https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-pagination.html).
+      AWS_PAGER: ''
     steps:
-      - name: Deploy to GitHub Pages
+      # A download whose digest does not match the upload fails here.
+      - name: Download the release artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - name: Check the files against the checksum list
+        run: sha256sum -c build/SHA256SUMS
+
+      - name: Get AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Check the account and the AWS CLI
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+        run: |
+          if [ -z "$EXPECTED_ACCOUNT_ID" ]; then
+            echo "::error::The environment has no AWS_ACCOUNT_ID variable."
+            exit 1
+          fi
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$account_id" != "$EXPECTED_ACCOUNT_ID" ]; then
+            echo "::error::The credentials are for account $account_id, not for the environment's account $EXPECTED_ACCOUNT_ID."
+            exit 1
+          fi
+          cli_version="$(aws --version 2>&1)"
+          case "$cli_version" in
+            aws-cli/2.*) echo "$cli_version" ;;
+            *) echo "::error::The AWS CLI is not version 2: $cli_version"; exit 1 ;;
+          esac
+
+      - name: Package the app stack
+        env:
+          ARTIFACTS_BUCKET: ${{ vars.AWS_ARTIFACTS_BUCKET }}
+        run: |
+          aws cloudformation package --template-file infra/build/msp-dev/app.yaml \
+            --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --output-template-file packaged.yaml
+
+      # No parameter overrides; an update keeps its automatic rollback.
+      - name: Deploy the app stack
+        env:
+          ARTIFACTS_BUCKET: ${{ vars.AWS_ARTIFACTS_BUCKET }}
+          CFN_ROLE_ARN: ${{ vars.AWS_CFN_ROLE_ARN }}
+        run: |
+          aws cloudformation deploy --template-file packaged.yaml --stack-name site-app --region us-east-1 \
+            --role-arn "$CFN_ROLE_ARN" --capabilities CAPABILITY_NAMED_IAM \
+            --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --no-fail-on-empty-changeset
+
+      # An app ID matches d[a-z0-9]+, at most 20 characters
+      # (https://docs.aws.amazon.com/amplify/latest/APIReference/API_CreateDeployment.html).
+      - name: Read the Amplify app ID
+        id: app
+        run: |
+          app_id="$(aws cloudformation describe-stacks --stack-name site-app --query "Stacks[0].Outputs[?OutputKey=='AppId'].OutputValue" --output text)"
+          if ! [[ "$app_id" =~ ^d[a-z0-9]{1,19}$ ]]; then
+            echo "::error::The site-app stack has no valid AppId output."
+            exit 1
+          fi
+          echo "app-id=$app_id" >> "$GITHUB_OUTPUT"
+
+      # The upload URL is a credential for as long as it lasts. It is masked
+      # before anything can print it, it is never echoed, and it reaches curl
+      # on standard input, never in a process's arguments.
+      - name: Create the deployment and upload the site
         id: deployment
-        uses: actions/deploy-pages@v5
+        env:
+          APP_ID: ${{ steps.app.outputs.app-id }}
+        run: |
+          created="$(aws amplify create-deployment --app-id "$APP_ID" --branch-name main --query '[jobId, zipUploadUrl]' --output text)"
+          upload_url="${created#*$'\t'}"
+          job_id="${created%%$'\t'*}"
+          unset created
+          echo "::add-mask::$upload_url"
+          if ! [[ "$job_id" =~ ^[0-9]+$ ]] || [[ "$upload_url" != https://* ]]; then
+            echo "::error::Amplify returned no job ID or no upload URL."
+            exit 1
+          fi
+          printf 'url = "%s"\n' "$upload_url" | curl --fail --silent --show-error -X PUT -H 'Content-Type: application/zip' --data-binary @build/site-msp-dev.zip -K -
+          unset upload_url
+          echo "job-id=$job_id" >> "$GITHUB_OUTPUT"
+
+      # At most 8 hours may pass between create-deployment and
+      # start-deployment (https://docs.aws.amazon.com/amplify/latest/APIReference/API_StartDeployment.html).
+      - name: Start the deployment
+        env:
+          APP_ID: ${{ steps.app.outputs.app-id }}
+          JOB_ID: ${{ steps.deployment.outputs.job-id }}
+        run: aws amplify start-deployment --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query jobSummary.status --output text
+
+      # Every 10 seconds: SUCCEED passes, FAILED or CANCELLED fails, and 15
+      # minutes without either fails
+      # (https://docs.aws.amazon.com/amplify/latest/APIReference/API_JobSummary.html).
+      - name: Wait for the deployment
+        env:
+          APP_ID: ${{ steps.app.outputs.app-id }}
+          JOB_ID: ${{ steps.deployment.outputs.job-id }}
+        run: |
+          deadline=$((SECONDS + 900))
+          while :; do
+            status="$(aws amplify get-job --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query job.summary.status --output text)"
+            case "$status" in
+              SUCCEED) echo "The deployment succeeded."; exit 0 ;;
+              FAILED | CANCELLED) echo "::error::The deployment ended with status $status."; exit 1 ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::The deployment did not finish within 15 minutes; its last status was $status."
+              exit 1
+            fi
+            sleep 10
+          done
+
+  # The same steps as deploy-dev, with msp-prod in every file name. The job
+  # waits until the owner approves it in the run; a rejection fails the run
+  # and deploys nothing, and a job not approved within 30 days fails by itself.
+  deploy-prod:
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: msp-prod
+    concurrency:
+      group: deploy-msp-prod
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_PAGER: ''
+    steps:
+      - name: Download the release artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - name: Check the files against the checksum list
+        run: sha256sum -c build/SHA256SUMS
+
+      - name: Get AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Check the account and the AWS CLI
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+        run: |
+          if [ -z "$EXPECTED_ACCOUNT_ID" ]; then
+            echo "::error::The environment has no AWS_ACCOUNT_ID variable."
+            exit 1
+          fi
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$account_id" != "$EXPECTED_ACCOUNT_ID" ]; then
+            echo "::error::The credentials are for account $account_id, not for the environment's account $EXPECTED_ACCOUNT_ID."
+            exit 1
+          fi
+          cli_version="$(aws --version 2>&1)"
+          case "$cli_version" in
+            aws-cli/2.*) echo "$cli_version" ;;
+            *) echo "::error::The AWS CLI is not version 2: $cli_version"; exit 1 ;;
+          esac
+
+      - name: Package the app stack
+        env:
+          ARTIFACTS_BUCKET: ${{ vars.AWS_ARTIFACTS_BUCKET }}
+        run: |
+          aws cloudformation package --template-file infra/build/msp-prod/app.yaml \
+            --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --output-template-file packaged.yaml
+
+      - name: Deploy the app stack
+        env:
+          ARTIFACTS_BUCKET: ${{ vars.AWS_ARTIFACTS_BUCKET }}
+          CFN_ROLE_ARN: ${{ vars.AWS_CFN_ROLE_ARN }}
+        run: |
+          aws cloudformation deploy --template-file packaged.yaml --stack-name site-app --region us-east-1 \
+            --role-arn "$CFN_ROLE_ARN" --capabilities CAPABILITY_NAMED_IAM \
+            --s3-bucket "$ARTIFACTS_BUCKET" --s3-prefix site-app --no-fail-on-empty-changeset
+
+      - name: Read the Amplify app ID
+        id: app
+        run: |
+          app_id="$(aws cloudformation describe-stacks --stack-name site-app --query "Stacks[0].Outputs[?OutputKey=='AppId'].OutputValue" --output text)"
+          if ! [[ "$app_id" =~ ^d[a-z0-9]{1,19}$ ]]; then
+            echo "::error::The site-app stack has no valid AppId output."
+            exit 1
+          fi
+          echo "app-id=$app_id" >> "$GITHUB_OUTPUT"
+
+      - name: Create the deployment and upload the site
+        id: deployment
+        env:
+          APP_ID: ${{ steps.app.outputs.app-id }}
+        run: |
+          created="$(aws amplify create-deployment --app-id "$APP_ID" --branch-name main --query '[jobId, zipUploadUrl]' --output text)"
+          upload_url="${created#*$'\t'}"
+          job_id="${created%%$'\t'*}"
+          unset created
+          echo "::add-mask::$upload_url"
+          if ! [[ "$job_id" =~ ^[0-9]+$ ]] || [[ "$upload_url" != https://* ]]; then
+            echo "::error::Amplify returned no job ID or no upload URL."
+            exit 1
+          fi
+          printf 'url = "%s"\n' "$upload_url" | curl --fail --silent --show-error -X PUT -H 'Content-Type: application/zip' --data-binary @build/site-msp-prod.zip -K -
+          unset upload_url
+          echo "job-id=$job_id" >> "$GITHUB_OUTPUT"
+
+      - name: Start the deployment
+        env:
+          APP_ID: ${{ steps.app.outputs.app-id }}
+          JOB_ID: ${{ steps.deployment.outputs.job-id }}
+        run: aws amplify start-deployment --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query jobSummary.status --output text
+
+      - name: Wait for the deployment
+        env:
+          APP_ID: ${{ steps.app.outputs.app-id }}
+          JOB_ID: ${{ steps.deployment.outputs.job-id }}
+        run: |
+          deadline=$((SECONDS + 900))
+          while :; do
+            status="$(aws amplify get-job --app-id "$APP_ID" --branch-name main --job-id "$JOB_ID" --query job.summary.status --output text)"
+            case "$status" in
+              SUCCEED) echo "The deployment succeeded."; exit 0 ;;
+              FAILED | CANCELLED) echo "::error::The deployment ended with status $status."; exit 1 ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::The deployment did not finish within 15 minutes; its last status was $status."
+              exit 1
+            fi
+            sleep 10
+          done

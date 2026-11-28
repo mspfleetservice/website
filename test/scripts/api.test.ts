@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-/** @vitest-environment-options { "url": "https://shop.example/portal/" } */
+/** @vitest-environment-options { "url": "https://portal.shop.example/" } */
 /**
  * src/scripts/api.ts under happy-dom: the API client (every route's method,
  * URL, headers and body, and how it reads each kind of answer), and the page
- * parts the signed-in pages share. The fake fetch answers with real Response
- * objects. The pages' own tests drive the same parts through each page.
+ * parts the signed-in pages share, on a page in the app shell of section 6.2
+ * (the session line and "Sign out" at the bottom of the sidebar). The fake
+ * fetch answers with real Response objects. The pages' own tests drive the
+ * same parts through each page.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdminReceipt, ApiErrorBody, MeResponse } from '../../api/src/contract';
@@ -30,9 +32,20 @@ const ORIGIN = 'https://api.shop.example';
 const CUSTOMER_ID = '3f1c2b4a-8d6e-4f70-9a1b-2c3d4e5f6a7b';
 const RECEIPT_ID = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
 
+/** An icon as Icon.astro writes it: hidden from assistive technology. */
+const ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5"></path></svg>';
+
 const SIGNED_IN = `
+  <button id="menu-open" type="button">Menu</button>
+  <nav id="app-nav" aria-label="Juniper Repair customer app">
+    <button id="menu-close" type="button">Close menu</button>
+    <a href="/" aria-current="page">Juniper Repair</a>
+    <ul><li><a href="/" aria-current="page">${ICON}<span class="app-nav-text">Receipts</span></a></li></ul>
+    <div id="session" hidden><p id="session-name"></p></div>
+    <button id="sign-out" type="button" hidden>${ICON}<span class="app-nav-text">Sign out</span></button>
+  </nav>
   <main id="main" data-api-origin="${ORIGIN}">
-    <div id="session" hidden><p id="session-name"></p><button id="sign-out" type="button" class="button button-outline-dark">Sign out</button></div>
+    <p id="no-js">This page needs JavaScript. Turn it on, then reload the page.</p>
     <div id="status" role="status"></div>
     <div id="alert" role="alert"></div>
     <button id="other" type="button">Other</button>
@@ -337,6 +350,67 @@ describe('busy', () => {
     expect([button.textContent, button.disabled]).toEqual(['Upload receipt', false]);
     expect(document.activeElement).toBe(document.body);
   });
+
+  it('puts the working text where the words stand, keeping the icon and the element that holds the words', () => {
+    // A sidebar entry as a template writes it, with the white space between its parts and a comment.
+    setPage(`<button id="sign-out" type="button">\n  ${ICON}\n  <!-- the words -->\n  <span class="app-nav-text">Sign out</span>\n</button>`);
+    const button = byId<HTMLButtonElement>(document, 'sign-out');
+    const icon = button.querySelector('svg');
+    const words = button.querySelector('span.app-nav-text');
+    const done = busy(button, 'Signing out…');
+    expect(button.textContent?.trim()).toBe('Signing out…');
+    expect(words?.textContent).toBe('Signing out…');
+    expect(button.querySelector('svg')).toBe(icon);
+    expect(button.querySelector('span.app-nav-text')).toBe(words);
+    expect(button.disabled).toBe(true);
+    done();
+    expect(button.textContent?.trim()).toBe('Sign out');
+    expect([button.querySelector('svg'), words?.textContent, button.disabled]).toEqual([icon, 'Sign out', false]);
+    expect(button.childNodes).toHaveLength(7);
+  });
+
+  it('never writes the working text into a part hidden from assistive technology', () => {
+    setPage('<button id="go" type="button"><span aria-hidden="true">+</span><span>Add customer <em>and</em> send invitation</span></button>');
+    const button = byId<HTMLButtonElement>(document, 'go');
+    const done = busy(button, 'Adding…');
+    expect(button.querySelector('[aria-hidden="true"]')?.textContent).toBe('+');
+    expect(button.textContent).toBe('+Adding…');
+    done();
+    expect(button.textContent).toBe('+Add customer and send invitation');
+    expect(button.querySelector('em')?.textContent).toBe('and');
+  });
+
+  it('writes the working text into words that aria-hidden="false" leaves exposed', () => {
+    // aria-hidden="false" exposes an element as if the attribute were not there (https://www.w3.org/TR/wai-aria-1.2/#aria-hidden).
+    setPage('<button id="go" type="button"><span aria-hidden="false">Turn on login</span></button>');
+    const button = byId<HTMLButtonElement>(document, 'go');
+    const words = button.querySelector('span');
+    const done = busy(button, 'Turning on…');
+    expect([words?.textContent, button.textContent]).toEqual(['Turning on…', 'Turning on…']);
+    done();
+    expect([words?.textContent, button.textContent]).toEqual(['Turn on login', 'Turn on login']);
+  });
+
+  it('says the working text in an aria-label too, and gives the label back', () => {
+    setPage(`<button id="sign-out" type="button" aria-label="Sign out">${ICON}<span class="app-nav-text">Sign out</span></button>`);
+    const button = byId<HTMLButtonElement>(document, 'sign-out');
+    const done = busy(button, 'Signing out…');
+    expect([button.getAttribute('aria-label'), button.textContent]).toEqual(['Signing out…', 'Signing out…']);
+    done();
+    expect([button.getAttribute('aria-label'), button.textContent]).toEqual(['Sign out', 'Sign out']);
+  });
+
+  it('leaves an aria-label alone without a working text, and adds none', () => {
+    setPage(`<button id="go" type="button" aria-label="Delete receipt: Tires">${ICON}</button><button id="plain" type="button">Turn on</button>`);
+    const button = byId<HTMLButtonElement>(document, 'go');
+    const done = busy(button);
+    expect(button.getAttribute('aria-label')).toBe('Delete receipt: Tires');
+    done();
+    expect(button.getAttribute('aria-label')).toBe('Delete receipt: Tires');
+    const plain = byId<HTMLButtonElement>(document, 'plain');
+    busy(plain, 'Turning on…')();
+    expect(plain.hasAttribute('aria-label')).toBe(false);
+  });
 });
 
 describe('showFieldErrors', () => {
@@ -405,9 +479,9 @@ describe('showFieldErrors', () => {
 describe('labelled, textLink and receiptRow', () => {
   it('puts the rest of the accessible name in a visually hidden span after the word', () => {
     setPage('<main></main>');
-    const link = textLink(document, '/admin/customer/?id=x', 'Open', ' Juniper Freight');
+    const link = textLink(document, '/customer/?id=x', 'Open', ' Juniper Freight');
     expect(link.className).toBe('text-link');
-    expect(link.getAttribute('href')).toBe('/admin/customer/?id=x');
+    expect(link.getAttribute('href')).toBe('/customer/?id=x');
     expect(link.childNodes[0]?.textContent).toBe('Open');
     expect(link.querySelector('span.visually-hidden')?.textContent).toBe(' Juniper Freight');
     expect(link.textContent).toBe('Open Juniper Freight');
@@ -491,13 +565,16 @@ describe('signedInPage', () => {
     return { page, assign, calls };
   }
 
-  it('shows the session line once /api/me answers, and asks /api/me only until then', async () => {
+  it('shows the session line and "Sign out" once /api/me answers, and asks /api/me only until then', async () => {
     const { page, calls } = start('customer', { 'GET /api/me': () => json(200, customerMe) });
-    expect(byId(document, 'session').hidden).toBe(true);
+    expect([byId(document, 'session').hidden, byId(document, 'sign-out').hidden]).toEqual([true, true]);
     const fetchData = vi.fn(async () => data);
     expect(await page.load(fetchData)).toBe(data);
-    expect(byId(document, 'session').hidden).toBe(false);
+    expect([byId(document, 'session').hidden, byId(document, 'sign-out').hidden]).toEqual([false, false]);
     expect(byId(document, 'session-name').textContent).toBe('Signed in as Juniper Freight');
+    // Both stay in the sidebar, Sign out its last entry.
+    expect(byId(document, 'app-nav').lastElementChild).toBe(byId(document, 'sign-out'));
+    expect(byId(document, 'session').nextElementSibling).toBe(byId(document, 'sign-out'));
     expect(await page.load(fetchData)).toBe(data);
     expect(fetchData).toHaveBeenCalledTimes(2);
     expect(calls.map(({ url }) => url)).toEqual([`${ORIGIN}/api/me`]);
@@ -514,7 +591,7 @@ describe('signedInPage', () => {
     expect(await page.load(async () => data)).toBeNull();
     expect(assign).toHaveBeenCalledExactlyOnceWith(`${ORIGIN}/api/auth/customer/login`);
     expect(byId(document, 'status').textContent).toBe('Taking you to sign in…');
-    expect(byId(document, 'session').hidden).toBe(true);
+    expect([byId(document, 'session').hidden, byId(document, 'sign-out').hidden]).toEqual([true, true]);
   });
 
   it('sends the page to sign-in when the data call answers 401', async () => {
@@ -532,7 +609,7 @@ describe('signedInPage', () => {
     const onPortal = start('customer', { 'GET /api/me': () => json(200, adminMe) });
     expect(await onPortal.page.load(async () => ({ ok: false, status: 404, error: null }))).toBeNull();
     expect(onPortal.assign).toHaveBeenCalledExactlyOnceWith(`${ORIGIN}/api/auth/customer/login`);
-    expect(byId(document, 'session').hidden).toBe(true);
+    expect([byId(document, 'session').hidden, byId(document, 'sign-out').hidden]).toEqual([true, true]);
   });
 
   it('gives a failure with no answer when /api/me fails, and asks it again next time', async () => {
@@ -541,16 +618,17 @@ describe('signedInPage', () => {
       'GET /api/me': () => (fail ? json(500, { error: { code: 'server_error', message: 'Try again.' } }) : json(200, customerMe)),
     });
     expect(await page.load(async () => data)).toEqual({ ok: false, status: 0, error: null });
-    expect(byId(document, 'session').hidden).toBe(true);
+    expect([byId(document, 'session').hidden, byId(document, 'sign-out').hidden]).toEqual([true, true]);
     fail = false;
     expect(await page.load(async () => data)).toBe(data);
     expect(calls).toHaveLength(2);
   });
 
   describe('Sign out', () => {
-    it('shows "Signing out…" while it works, then goes where the API says', async () => {
+    it('shows "Signing out…" while it works, keeping its icon, then goes where the API says', async () => {
       const held = gate();
-      const location = 'https://shop-login.auth.us-east-1.amazoncognito.com/logout?client_id=abc&logout_uri=https%3A%2F%2Fshop.example%2Fsigned-out%2F';
+      // The customer pool's sign-in host, back to the customer app's own signed-out page (section 4.4).
+      const location = 'https://auth.portal.shop.example/logout?client_id=abc&logout_uri=https%3A%2F%2Fportal.shop.example%2Fsigned-out%2F';
       const { assign, calls } = start('customer', {
         'POST /api/auth/logout': async () => {
           await held.wait;
@@ -561,6 +639,8 @@ describe('signedInPage', () => {
       button.click();
       await flush();
       expect([button.textContent, button.disabled]).toEqual(['Signing out…', true]);
+      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(button.querySelector('span.app-nav-text')?.textContent).toBe('Signing out…');
       held.open();
       await flush();
       expect(assign).toHaveBeenCalledExactlyOnceWith(location);
@@ -568,11 +648,11 @@ describe('signedInPage', () => {
       expect(calls[0]?.init.method).toBe('POST');
     });
 
-    it('goes to the signed-out page when there was no session', async () => {
-      const { assign } = start('admin', { 'POST /api/auth/logout': () => json(200, { location: 'https://shop.example/signed-out/' }) });
+    it("goes to the app's own signed-out page when there was no session", async () => {
+      const { assign } = start('admin', { 'POST /api/auth/logout': () => json(200, { location: 'https://admin.shop.example/signed-out/' }) });
       byId(document, 'sign-out').click();
       await flush();
-      expect(assign).toHaveBeenCalledExactlyOnceWith('https://shop.example/signed-out/');
+      expect(assign).toHaveBeenCalledExactlyOnceWith('https://admin.shop.example/signed-out/');
     });
 
     const failures: [string, () => Response][] = [
@@ -592,12 +672,41 @@ describe('signedInPage', () => {
         expect(assign).not.toHaveBeenCalled();
         expect(byId(document, 'alert').textContent).toBe('We could not sign you out. Try again.');
         expect([button.textContent, button.disabled]).toEqual(['Sign out', false]);
+        expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
       });
     }
+
+    it('closes the phone drawer before it says so, as everything outside the modal drawer is inert', async () => {
+      const { assign } = start('customer', { 'POST /api/auth/logout': () => json(500, { error: { code: 'server_error', message: 'Try again.' } }) });
+      // Below 640 CSS pixels, the shell moves the sidebar into the drawer, a modal dialog opened by "Menu" (section 6.2).
+      const drawer = document.createElement('dialog');
+      document.body.prepend(drawer);
+      drawer.append(byId(document, 'app-nav'));
+      byId<HTMLButtonElement>(document, 'menu-open').focus();
+      drawer.showModal();
+      const alert = byId(document, 'alert');
+      const close = drawer.close.bind(drawer);
+      const alertWhenClosed: (string | null)[] = [];
+      vi.spyOn(drawer, 'close').mockImplementation((returnValue?: string) => {
+        alertWhenClosed.push(alert.textContent);
+        close(returnValue);
+      });
+      const button = byId<HTMLButtonElement>(document, 'sign-out');
+      button.click();
+      await flush();
+      expect(assign).not.toHaveBeenCalled();
+      expect(drawer.open).toBe(false);
+      // The drawer closed while #alert was still empty, then #alert said it.
+      expect(alertWhenClosed).toEqual(['']);
+      expect(alert.textContent).toBe('We could not sign you out. Try again.');
+      expect([button.textContent, button.disabled]).toEqual(['Sign out', false]);
+    });
   });
 
-  it('throws for a page without its session line', () => {
+  it('throws for a page without its session line or its "Sign out"', () => {
     setPage(`<main id="main" data-api-origin="${ORIGIN}"><div id="status"></div><div id="alert"></div></main>`);
     expect(() => signedInPage(document, { location: { search: '', assign: vi.fn() } }, vi.fn(), 'customer')).toThrow('The page has no #session.');
+    setPage(SIGNED_IN.replace('id="sign-out"', 'id="log-out"'));
+    expect(() => signedInPage(document, { location: { search: '', assign: vi.fn() } }, vi.fn(), 'customer')).toThrow('The page has no #sign-out.');
   });
 });

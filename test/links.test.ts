@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { business } from '../src/data/business';
 import { addressText } from '../src/lib/address';
-import { directionsHref, mailtoHref, sitePathHref, telHref } from '../src/lib/links';
+import { directionsHref, mailtoHref, portalHref, sitePathHref, telHref } from '../src/lib/links';
+import { originsOf } from '../src/lib/origins';
+import { SITE_ENV_NAMES, readSiteEnv, type SiteEnv } from '../src/lib/site-env';
 
 describe('telHref', () => {
   it('writes the business phone as a global tel: URI (RFC 3966, E.164)', () => {
@@ -64,5 +66,21 @@ describe('sitePathHref', () => {
     for (const path of ['portal', '//example.com', 'https://example.com/portal/', '/por tal']) {
       expect(() => sitePathHref(path), path).toThrow(`Not a site path: ${path}`);
     }
+  });
+});
+
+describe('portalHref', () => {
+  it("leads to the customer app's home in each environment (section 6.9)", () => {
+    expect(portalHref(readSiteEnv('msp-dev'))).toBe('https://portal.dev.mspfleetservice.com/');
+    expect(portalHref(readSiteEnv('msp-prod'))).toBe('https://portal.mspfleetservice.com/');
+  });
+
+  it("is the portal origin and one slash, from the environment's portal domain alone", () => {
+    for (const name of SITE_ENV_NAMES) {
+      const env = readSiteEnv(name);
+      expect(portalHref(env)).toBe(`${originsOf(env).portalOrigin}/`);
+    }
+    const invented = { siteDomain: 'site.test', portalDomain: 'receipts.test', adminDomain: 'office.test', apiDomain: 'data.test' } as SiteEnv;
+    expect(portalHref(invented)).toBe('https://receipts.test/');
   });
 });

@@ -1,7 +1,8 @@
 /**
  * src/lib/site-env.ts: both real environment files and the shared file load
- * as written; a copy with one rule of section 1.5 of the portal specification
- * broken fails with that field's name; an unknown name fails.
+ * as written, with the hosts of section 1.5 of the portal specification; a
+ * copy with one rule of section 1.5 broken fails with that field's name; the
+ * two login prefixes load together or not at all; an unknown name fails.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,6 +63,23 @@ describe('the real files', () => {
     expect([dev.environment, prod.environment]).toEqual(['msp-dev', 'msp-prod']);
     expect([dev.accountId, prod.accountId]).toEqual(['896370295939', '409880114366']);
     for (const env of [dev, prod]) expect(env.apiDomain).toBe(`api.${env.siteDomain}`);
+    expect([dev.siteDomain, dev.apiDomain, dev.portalDomain, dev.adminDomain, dev.customerLoginDomain, dev.adminLoginDomain]).toEqual([
+      'dev.mspfleetservice.com',
+      'api.dev.mspfleetservice.com',
+      'portal.dev.mspfleetservice.com',
+      'admin.dev.mspfleetservice.com',
+      'auth.portal.dev.mspfleetservice.com',
+      'auth.admin.dev.mspfleetservice.com',
+    ]);
+    expect([prod.siteDomain, prod.apiDomain, prod.portalDomain, prod.adminDomain, prod.customerLoginDomain, prod.adminLoginDomain]).toEqual([
+      'mspfleetservice.com',
+      'api.mspfleetservice.com',
+      'portal.mspfleetservice.com',
+      'admin.mspfleetservice.com',
+      'auth.portal.mspfleetservice.com',
+      'auth.admin.mspfleetservice.com',
+    ]);
+    expect([dev.customerLoginPrefix, dev.adminLoginPrefix]).toEqual(['mspfleetservice-dev-customers', 'mspfleetservice-dev-staff']);
     expect(dev.redirectDomains).toEqual([]);
     expect(prod.redirectDomains).toEqual([`www.${prod.siteDomain}`]);
     expect(dev.sesTestRecipients).toHaveLength(3);
@@ -105,6 +123,19 @@ describe('a copy of an environment file', () => {
     ['a site domain that is not text', 'msp-prod', (env) => (env['siteDomain'] = ['shop.example']), 'siteDomain'],
     ['an API domain that is not "api." and the site domain', 'msp-dev', (env) => (env['apiDomain'] = `app.${String(env['siteDomain'])}`), 'apiDomain'],
     ['no API domain', 'msp-prod', (env) => delete env['apiDomain'], 'apiDomain'],
+    ['a portal domain that is not "portal." and the site domain', 'msp-dev', (env) => (env['portalDomain'] = `customers.${String(env['siteDomain'])}`), 'portalDomain'],
+    ['a portal domain under the API domain', 'msp-prod', (env) => (env['portalDomain'] = `portal.${String(env['apiDomain'])}`), 'portalDomain'],
+    ['no portal domain', 'msp-prod', (env) => delete env['portalDomain'], 'portalDomain'],
+    ['an admin domain that is not "admin." and the site domain', 'msp-prod', (env) => (env['adminDomain'] = `staff.${String(env['siteDomain'])}`), 'adminDomain'],
+    ['the portal domain as the admin domain', 'msp-dev', (env) => (env['adminDomain'] = env['portalDomain']), 'adminDomain'],
+    ['no admin domain', 'msp-dev', (env) => delete env['adminDomain'], 'adminDomain'],
+    ['a customer login domain under the site domain', 'msp-dev', (env) => (env['customerLoginDomain'] = `auth.${String(env['siteDomain'])}`), 'customerLoginDomain'],
+    ['a customer login domain under the admin domain', 'msp-prod', (env) => (env['customerLoginDomain'] = env['adminLoginDomain']), 'customerLoginDomain'],
+    ['a customer login domain that is not "auth." and the portal domain', 'msp-prod', (env) => (env['customerLoginDomain'] = `login.${String(env['portalDomain'])}`), 'customerLoginDomain'],
+    ['no customer login domain', 'msp-dev', (env) => delete env['customerLoginDomain'], 'customerLoginDomain'],
+    ['an admin login domain under the portal domain', 'msp-dev', (env) => (env['adminLoginDomain'] = env['customerLoginDomain']), 'adminLoginDomain'],
+    ['an admin login domain that is the admin domain', 'msp-prod', (env) => (env['adminLoginDomain'] = env['adminDomain']), 'adminLoginDomain'],
+    ['no admin login domain', 'msp-prod', (env) => delete env['adminLoginDomain'], 'adminLoginDomain'],
     ['a redirect domain that is not "www." and the site domain', 'msp-prod', (env) => (env['redirectDomains'] = ['www2.shop.example']), 'redirectDomains'],
     ['a second, wrong redirect domain', 'msp-prod', (env) => (env['redirectDomains'] = [`www.${String(env['siteDomain'])}`, 'shop.example']), 'redirectDomains'],
     ['redirect domains that are not a list', 'msp-prod', (env) => (env['redirectDomains'] = `www.${String(env['siteDomain'])}`), 'redirectDomains'],
@@ -115,6 +146,12 @@ describe('a copy of an environment file', () => {
     ['an admin prefix with capitals', 'msp-dev', (env) => (env['adminLoginPrefix'] = 'Staff'), 'adminLoginPrefix'],
     ['an admin prefix with a dot', 'msp-prod', (env) => (env['adminLoginPrefix'] = 'shop.staff'), 'adminLoginPrefix'],
     ['no admin prefix', 'msp-prod', (env) => delete env['adminLoginPrefix'], 'adminLoginPrefix'],
+    ['a customer prefix alone', 'msp-dev', (env) => delete env['adminLoginPrefix'], 'adminLoginPrefix'],
+    ['an admin prefix alone', 'msp-dev', (env) => delete env['customerLoginPrefix'], 'customerLoginPrefix'],
+    ['an admin prefix that is not text, alone', 'msp-prod', (env) => {
+      delete env['customerLoginPrefix'];
+      env['adminLoginPrefix'] = 7;
+    }, 'customerLoginPrefix'],
     ['two equal prefixes', 'msp-dev', (env) => (env['adminLoginPrefix'] = env['customerLoginPrefix']), 'adminLoginPrefix'],
     ['an alert address at another domain', 'msp-dev', (env) => (env['alertEmail'] = 'alerts@example.com'), 'alertEmail'],
     ['an alert address with no local part', 'msp-prod', (env) => (env['alertEmail'] = String(env['alertEmail']).replace(/^[^@]+/, '')), 'alertEmail'],
@@ -141,8 +178,18 @@ describe('a copy of an environment file', () => {
   const hyphenated = (env: Fields): void => {
     env['siteDomain'] = 'shop-test.example';
     env['apiDomain'] = 'api.shop-test.example';
+    env['portalDomain'] = 'portal.shop-test.example';
+    env['adminDomain'] = 'admin.shop-test.example';
+    env['customerLoginDomain'] = 'auth.portal.shop-test.example';
+    env['adminLoginDomain'] = 'auth.admin.shop-test.example';
     env['redirectDomains'] = (env['redirectDomains'] as string[]).map(() => 'www.shop-test.example');
     env['mailDomain'] = 'mail-test.example';
+  };
+
+  /** No login prefixes, as a file has once its prefix domains are gone. */
+  const noPrefixes = (env: Fields): void => {
+    delete env['customerLoginPrefix'];
+    delete env['adminLoginPrefix'];
   };
 
   const accepted: [string, SiteEnvName, (env: Fields) => void][] = [
@@ -152,6 +199,8 @@ describe('a copy of an environment file', () => {
     ['an admin prefix of 1 digit', 'msp-prod', (env) => (env['adminLoginPrefix'] = '7')],
     ['hyphenated site, API, redirect and mail domains', 'msp-prod', hyphenated],
     ['hyphenated site, API and mail domains, no redirect', 'msp-dev', hyphenated],
+    ['no login prefixes', 'msp-dev', noPrefixes],
+    ['no login prefixes, in msp-prod', 'msp-prod', noPrefixes],
   ];
 
   it.each(accepted)('loads with %s', (_, name, change) => {
@@ -170,6 +219,21 @@ describe('a copy of an environment file', () => {
     expect(readChanged('msp-dev', (env) => (env['apiDomain'] = 'api.shop.example'))).toThrow(
       'infra/env/msp-dev.json: apiDomain must be "api." followed by siteDomain',
     );
+    expect(readChanged('msp-prod', (env) => (env['portalDomain'] = 'portal.shop.example'))).toThrow(
+      'infra/env/msp-prod.json: portalDomain must be "portal." followed by siteDomain',
+    );
+    expect(readChanged('msp-dev', (env) => (env['adminDomain'] = 'admin.shop.example'))).toThrow(
+      'infra/env/msp-dev.json: adminDomain must be "admin." followed by siteDomain',
+    );
+    expect(readChanged('msp-prod', (env) => (env['customerLoginDomain'] = 'auth.shop.example'))).toThrow(
+      'infra/env/msp-prod.json: customerLoginDomain must be "auth." followed by portalDomain',
+    );
+    expect(readChanged('msp-dev', (env) => (env['adminLoginDomain'] = 'auth.shop.example'))).toThrow(
+      'infra/env/msp-dev.json: adminLoginDomain must be "auth." followed by adminDomain',
+    );
+    expect(readChanged('msp-dev', (env) => delete env['customerLoginPrefix'])).toThrow(
+      'infra/env/msp-dev.json: customerLoginPrefix must be set while the other prefix is: a file has both prefixes or neither',
+    );
     expect(readChanged('msp-prod', (env) => (env['edgeFirewall'] = true))).toThrow(
       'infra/env/msp-prod.json: edgeFirewall must be false: no template has an edge firewall',
     );
@@ -184,6 +248,11 @@ describe('a copy of an environment file', () => {
       env['edgeFirewall'] = true;
     };
     expect(readChanged('msp-dev', change)).toThrow(/: accountId /);
+    const hosts = (env: Fields): void => {
+      env['portalDomain'] = 'portal.shop.example';
+      env['customerLoginDomain'] = 'auth.shop.example';
+    };
+    expect(readChanged('msp-prod', hosts)).toThrow(/: portalDomain /);
   });
 
   it('accepts a list of test recipients in msp-dev only', () => {

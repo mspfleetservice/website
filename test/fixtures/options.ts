@@ -1,8 +1,8 @@
 /**
  * The switches as the options build sets them (test/astro.options.config.mjs
- * puts this file in place of src/data/options.ts): the customer login at
- * /portal/ and both photo slots filled with a plain synthetic test image,
- * 2400 by 1600. Never shipped.
+ * puts this file in place of src/data/options.ts): the customer login on
+ * and both photo slots filled with a plain synthetic test image, 2400 by
+ * 1600. Never shipped.
  */
 import type { ImageMetadata } from 'astro';
 import testPhoto from './test-photo.jpg';
@@ -13,7 +13,7 @@ export interface Photo {
 }
 
 export interface Options {
-  readonly customerLoginPath: string | null;
+  readonly customerLogin: boolean;
   readonly photos: {
     readonly opening: Photo | null;
     readonly location: Photo | null;
@@ -21,7 +21,7 @@ export interface Options {
 }
 
 export const options: Options = {
-  customerLoginPath: '/portal/',
+  customerLogin: true,
   photos: {
     opening: { image: testPhoto, alt: 'Test image in the opening' },
     location: { image: testPhoto, alt: 'Test image beside the location' },

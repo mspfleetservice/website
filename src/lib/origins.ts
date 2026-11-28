@@ -1,23 +1,30 @@
 /**
- * The site's two origins, from the site option alone: the site's own origin
- * and the API's, which is the site's host name with "api." in front
- * (section 1.5 of the portal specification: {ApiDomain} is "api." followed
- * by {SiteDomain}). Astro sets Astro.site and import.meta.env.SITE to the
- * site option (https://docs.astro.build/en/reference/configuration-reference/#site),
- * so the private pages write the API origin from it and no script writes a
- * host name itself.
+ * The four origins of an environment: the marketing site's, the customer
+ * app's, the admin app's and the API's, each "https://" and the host the
+ * environment file names (section 1.5 of the portal specification). The
+ * pages write them from here, so no script writes a host name itself. It runs
+ * under plain Node too, so it holds only erasable TypeScript and writes every
+ * import with its extension.
  */
+import type { SiteEnv } from './site-env.ts';
 
 export interface Origins {
-  /** The site's origin, such as "https://shop.example". */
+  /** The marketing site's origin, "https://" and siteDomain. */
   readonly siteOrigin: string;
-  /** The API's origin, such as "https://api.shop.example". */
+  /** The customer app's origin, "https://" and portalDomain. */
+  readonly portalOrigin: string;
+  /** The admin app's origin, "https://" and adminDomain. */
+  readonly adminOrigin: string;
+  /** The API's origin, "https://" and apiDomain. */
   readonly apiOrigin: string;
 }
 
-/** The origins of the site at site, a URL such as Astro.site. Throws when the site option is not set. */
-export function originsOf(site: string | URL | undefined): Origins {
-  if (site === undefined) throw new Error('Set site in astro.config.mjs: the origins come from it.');
-  const url = new URL(site);
-  return { siteOrigin: url.origin, apiOrigin: `https://api.${url.host}` };
+/** The origins of the environment env. */
+export function originsOf(env: SiteEnv): Origins {
+  return {
+    siteOrigin: `https://${env.siteDomain}`,
+    portalOrigin: `https://${env.portalDomain}`,
+    adminOrigin: `https://${env.adminDomain}`,
+    apiOrigin: `https://${env.apiDomain}`,
+  };
 }

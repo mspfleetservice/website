@@ -20,8 +20,8 @@
  * from the token endpoint over TLS, so its signature is not checked, as
  * OpenID Connect allows (E56).
  *
- * A failed check is a SignInFailure, which the handler answers with 303
- * `/signed-out/?error=signin`. A token endpoint that cannot be reached, times
+ * A failed check is a SignInFailure, which the handler answers with 303 to
+ * the app's own `/signed-out/?error=signin`. A token endpoint that cannot be reached, times
  * out, is aborted, asks for authentication, answers an OAuth error other than
  * `invalid_grant`, or answers a status other than 200 or a body that is not
  * JSON throws an UpstreamError through `callUpstream`, which the handler
@@ -34,7 +34,9 @@
  *
  * The endpoints are set from the configuration, so the login route makes no
  * network call: Cognito serves `/oauth2/authorize` and `/oauth2/token` on the
- * pool's domain (https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html,
+ * pool's domain, a custom domain such as `{CustomerLoginDomain}` as well as
+ * a prefix domain
+ * (https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html,
  * https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html).
  * The client secret is read with DescribeUserPoolClient the first time a
  * callback of that app needs it and is kept only in this function's memory
@@ -99,7 +101,7 @@ export interface CallbackInput {
   code?: string | undefined;
   state?: string | undefined;
   error?: string | undefined;
-  /** The value of the cookie `__Host-Http-login`. */
+  /** The value of the app's login cookie, `__Host-Http-customer-login` or `__Host-Http-admin-login`. */
   cookieState?: string | undefined;
 }
 

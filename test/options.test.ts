@@ -1,29 +1,35 @@
 /**
  * Checks the options build (test/astro.options.config.mjs, both switches on,
  * with test/fixtures/options.ts in place of src/data/options.ts): the customer
- * login link in the header panel and the footer menu of both pages, the two
- * photos as Astro pictures, the files they name, and otherwise the shipped
- * page's text. Section 9.4 of the site specification lists what is checked.
+ * login link in the header panel and the footer menu of both pages, which
+ * leads to the customer app's home, https://{PortalDomain}/ of the build's
+ * environment (section 6.9 of the portal specification), the two photos as
+ * Astro pictures, the files they name, and otherwise the shipped page's text.
+ * Section 9.4 of the site specification lists what is checked.
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { portalHref } from '../src/lib/links';
+import { readSiteEnv } from '../src/lib/site-env';
 import { classes, elements, loadPage, text, type ElementNode, type Page } from './html';
 
 let home: Page;
 let notFound: Page;
 let shipped: Page;
 let dir = '';
+/** The login link's href: the customer app's home in the build's environment. */
+let LOGIN = '';
 
 beforeAll(() => {
   dir = inject('optionsDistDir');
+  LOGIN = portalHref(readSiteEnv(inject('siteEnv')));
   home = loadPage(dir, 'index.html');
   notFound = loadPage(dir, '404.html');
   shipped = loadPage(inject('distDir'), 'index.html');
 });
 
 const WIDTHS = [640, 960, 1280, 1600, 1920, 2400];
-const LOGIN = '/portal/';
 
 /** The widths a srcset lists, in order, and its URLs. */
 function srcset(value: string | undefined): { widths: number[]; urls: string[] } {
@@ -35,6 +41,11 @@ function srcset(value: string | undefined): { widths: number[]; urls: string[] }
 }
 
 describe('customer login (section 3.2, 3.9)', () => {
+  it("leads to the customer app's home on its own host", () => {
+    const { portalDomain } = readSiteEnv(inject('siteEnv'));
+    expect(LOGIN).toBe(`https://${portalDomain}/`);
+  });
+
   for (const [file, page] of [
     ['index.html', () => home],
     ['404.html', () => notFound],

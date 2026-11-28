@@ -9,7 +9,8 @@ import { customerReceipt } from '../../src/handlers/customer.ts';
 import { newReceiptRecord, type ReceiptRecord } from '../../src/lib/store.ts';
 import { bodyOf, createWorld, errorCodeOf, locationOf, PDF, storeWith, type World } from './harness.ts';
 
-const site = 'https://dev.mspfleetservice.com';
+/** The portal in msp-dev, the world's environment. */
+const portal = 'https://portal.dev.mspfleetservice.com';
 
 /** Adds a receipt of A, with its file, uploaded at the clock's time. */
 async function addReceipt(w: World, title: string, receiptDate: string): Promise<ReceiptRecord> {
@@ -85,7 +86,7 @@ describe('GET /api/receipts/{receiptId}/file', () => {
     const w = await createWorld();
     const response = await file(w, w.A.receipt.receiptId, query);
     expect(response.statusCode).toBe(303);
-    expect(locationOf(response)).toBe(`${site}/portal/?error=file`);
+    expect(locationOf(response)).toBe(`${portal}/?error=file`);
     expect(w.filesCalls).toEqual([]);
   });
 
@@ -96,14 +97,22 @@ describe('GET /api/receipts/{receiptId}/file', () => {
   ])('a receipt ID that is %s goes back to the portal notice without a read', async (_name, receiptId) => {
     const w = await createWorld();
     const response = await file(w, receiptId);
-    expect(locationOf(response)).toBe(`${site}/portal/?error=file`);
+    expect(locationOf(response)).toBe(`${portal}/?error=file`);
     expect(w.store.calls.map((call) => call.method)).not.toContain('getReceipt');
   });
 
   it('a deleted receipt goes back to the portal notice', async () => {
     const w = await createWorld();
     await w.store.deleteReceipt(w.A.profile.customerId, w.A.receipt.receiptId);
-    expect(locationOf(await file(w, w.A.receipt.receiptId))).toBe(`${site}/portal/?error=file`);
+    expect(locationOf(await file(w, w.A.receipt.receiptId))).toBe(`${portal}/?error=file`);
+  });
+
+  it('without a session goes to the portal’s home, never the marketing site', async () => {
+    const w = await createWorld();
+    const response = await w.call('GET /api/receipts/{receiptId}/file', { pathParameters: { receiptId: w.A.receipt.receiptId } });
+    expect(response.statusCode).toBe(303);
+    expect(locationOf(response)).toBe(`${portal}/`);
+    expect(w.filesCalls).toEqual([]);
   });
 
   it('a query parameter the route does not list is refused with 400', async () => {
@@ -125,7 +134,7 @@ describe('GET /api/receipts/{receiptId}/file', () => {
       w.event('GET /api/receipts/{receiptId}/file', { session: w.sessions.S_A, pathParameters: { receiptId: w.A.receipt.receiptId } }),
     );
     expect(response.statusCode).toBe(303);
-    expect(locationOf(response)).toBe(`${site}/portal/?error=file`);
+    expect(locationOf(response)).toBe(`${portal}/?error=file`);
     expect(w.filesCalls).toEqual([]);
   });
 });

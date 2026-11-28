@@ -1,7 +1,8 @@
 /**
- * /admin/, the customer list and "Add customer" (section 6.5 of the portal
- * specification). The page loads the session and the customers together and
- * shows one table row per customer with an "Open" link to its page. The form
+ * The admin app's root, https://{AdminDomain}/, the customer list and "Add
+ * customer" (section 6.5 of the portal specification). The page loads the
+ * session and the customers together and shows one table row per customer
+ * with an "Open" link to its page, /customer/?id={id} on the same host. The form
  * creates a customer, which sends the invitation; the API checks the fields
  * (section 4.3) and the page shows its messages in the field error style. A
  * visitor without an administrator session is sent to the staff sign-in.
@@ -63,7 +64,8 @@ export async function initAdmin(doc: Document, win: PageWindow, fetchImpl: Fetch
     for (const value of [customer.companyName, customer.contactName, customer.email, login]) {
       tr.insertCell().textContent = value;
     }
-    const href = `/admin/customer/?id=${encodeURIComponent(customer.id)}`;
+    // A page of the same app, from the app's root (section 6.5).
+    const href = `/customer/?id=${encodeURIComponent(customer.id)}`;
     tr.insertCell().append(textLink(doc, href, 'Open', ` ${customer.companyName}`));
     return tr;
   };

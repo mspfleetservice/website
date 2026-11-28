@@ -13,7 +13,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { getConfig, type Config } from '../config.ts';
 import type { Receipt, ReceiptsResponse } from '../contract.ts';
 import { createReceiptFiles, type ReceiptFiles } from '../lib/files.ts';
-import { json, redirect, sitePage, type Handler } from '../lib/http.ts';
+import { appPage, json, redirect, type Handler } from '../lib/http.ts';
 import type { CustomerSession } from '../lib/session.ts';
 import type { ReceiptRecord } from '../lib/store.ts';
 import { dispositionOf, pathId } from '../lib/validate.ts';
@@ -47,13 +47,13 @@ export function createCustomerRouter(deps: CustomerDeps): Handler {
    * `GET /api/receipts/{receiptId}/file`: 302 to a presigned GET of the
    * receipt's file. A receipt that is missing or not the customer's, an ID
    * that is not a UUID v4 and a bad `disposition` all go back to the portal's
-   * notice, `https://{SiteDomain}/portal/?error=file`.
+   * notice, `https://{PortalDomain}/?error=file`.
    */
   const file: RouteHandler<CustomerSession> = {
     query: ['disposition'],
     async handle({ event, session, query }) {
       const customerId = session.record.customerId;
-      const fileMissing = redirect(303, sitePage(config.siteOrigin, '/portal/', { error: 'file' }), config);
+      const fileMissing = redirect(303, appPage(config, 'customer', '/', { error: 'file' }), config);
       const receiptId = pathId(event, 'receiptId');
       const disposition = dispositionOf(query.disposition);
       if (receiptId === undefined || disposition === undefined) return fileMissing;

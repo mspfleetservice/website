@@ -3,9 +3,11 @@
  * the specification, and section 7, "Reading another customer's data"):
  *
  * - a route of role `none` needs no session and reads nothing;
- * - every other route runs the session check of section 4.2 first, and a
- *   refused session is answered before the handler reads or writes anything
- *   else;
+ * - every other route runs the session check of section 4.2 first, on the
+ *   cookie of the route's own app (D39): the customer cookie for a
+ *   `customer` route, the admin cookie for an `admin` route, and for `GET
+ *   /api/me` the cookie of the app its `Origin` names; a refused session is
+ *   answered before the handler reads or writes anything else;
  * - the API never answers 403 (decision D23): a session of the other role
  *   gets 404 `not_found`, the answer a missing item gets.
  *
@@ -14,12 +16,14 @@
  * - fetch routes: no valid session → 401 `signed_out`; a session of the
  *   other role → 404 `not_found`;
  * - the customer file route: no valid session → 303 to
- *   `https://{SiteDomain}/portal/`; an administrator session → 303 to
- *   `https://{SiteDomain}/portal/?error=file`, the answer the route gives a
+ *   `https://{PortalDomain}/`; an administrator session → 303 to
+ *   `https://{PortalDomain}/?error=file`, the answer the route gives a
  *   receipt that is missing or not the customer's;
  * - the admin file route: no valid session → 303 to
- *   `https://{SiteDomain}/admin/`; a customer session → 404 `not_found`, as
- *   on every admin route.
+ *   `https://{AdminDomain}/`; a customer session → 404 `not_found`, as on
+ *   every admin route;
+ * - `GET /api/me` with an `Origin` that names no app → 400 `bad_request`, the
+ *   answer `wrapHandler` gives such a request before any router runs.
  *
  * The authorization tests AZ4 and AZ5 of section 9.2 state the two
  * wrong-role answers.
@@ -31,10 +35,11 @@
 import type { Route } from '../routes.ts';
 import {
   apiError,
+  appPage,
   errorResponse,
   homeOf,
   redirect,
-  sitePage,
+  requestApp,
   type HttpEvent,
   type HttpResponse,
   type RedirectTargets,
@@ -55,8 +60,8 @@ export type Authorization =
 /** The answer to a refused session on `route` (the table above). */
 export function refusal(route: Route, failure: SessionFailure, targets: RedirectTargets): HttpResponse {
   if (route.kind === 'navigation') {
-    if (failure === 'signed_out') return redirect(303, homeOf(route, targets.siteOrigin).href, targets);
-    if (route.role === 'customer') return redirect(303, sitePage(targets.siteOrigin, '/portal/', { error: 'file' }), targets);
+    if (failure === 'signed_out') return redirect(303, homeOf(route, targets).href, targets);
+    if (route.role === 'customer') return redirect(303, appPage(targets, 'customer', '/', { error: 'file' }), targets);
   }
   return errorResponse(apiError(failure));
 }
@@ -64,7 +69,9 @@ export function refusal(route: Route, failure: SessionFailure, targets: Redirect
 /** Runs the session check the route's role asks for, and answers a refusal the way the route's kind needs. */
 export async function authorize(route: Route, event: HttpEvent, deps: AuthorizeDeps): Promise<Authorization> {
   if (route.role === 'none') return { ok: true, session: undefined };
-  const check = await requireSession(deps, event, route.role);
+  const app = requestApp(event, route, deps.targets);
+  if (app === undefined) return { ok: false, response: errorResponse(apiError('bad_request')) };
+  const check = await requireSession(deps, event, route.role, app);
   if (check.ok) return { ok: true, session: check.session };
   return { ok: false, response: refusal(route, check.failure, deps.targets) };
 }

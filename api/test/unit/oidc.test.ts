@@ -121,7 +121,7 @@ describe('startLogin', () => {
 
     // The handler's 302 accepts it, and nothing went over the network or to Cognito.
     expect(isAllowedRedirect(authorizeUrl, config)).toBe(true);
-    expect(redirect(302, authorizeUrl, config, [loginCookie(state)]).statusCode).toBe(302);
+    expect(redirect(302, authorizeUrl, config, [loginCookie(app, state)]).statusCode).toBe(302);
     expect(provider.tokenRequests).toHaveLength(0);
     expect(cognito.calls).toHaveLength(0);
   });

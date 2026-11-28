@@ -13,7 +13,11 @@ export interface PoolConfig {
   readonly poolId: string;
   /** The app client ID of the confidential client. */
   readonly clientId: string;
-  /** The managed-login host, `<prefix>.auth.us-east-1.amazoncognito.com`. */
+  /**
+   * The managed-login host the API sends people to: `{CustomerLoginDomain}`
+   * or `{AdminLoginDomain}`, or, while the environment still has the prefix
+   * domains, `<prefix>.auth.us-east-1.amazoncognito.com` (section 8.1).
+   */
   readonly loginDomain: string;
   /**
    * The `iss` of the pool's ID tokens, `https://cognito-idp.<Region>.amazonaws.com/<user pool ID>`
@@ -29,8 +33,16 @@ export interface Config {
   readonly tableName: string;
   /** `site-receipts-<account ID>`. */
   readonly receiptsBucket: string;
-  /** `https://{SiteDomain}`: the only allowed `Origin`, and the base of every page redirect. */
-  readonly siteOrigin: string;
+  /**
+   * `https://{PortalDomain}`: the only `Origin` a customer route accepts, and
+   * the base of every redirect to a page of the customers' app (D39).
+   */
+  readonly portalOrigin: string;
+  /**
+   * `https://{AdminDomain}`: the only `Origin` an admin route accepts, and the
+   * base of every redirect to a page of the admin app (D39).
+   */
+  readonly adminOrigin: string;
   /** `https://{ApiDomain}`: the base of the OAuth redirect URIs. */
   readonly apiOrigin: string;
   readonly customer: PoolConfig;
@@ -41,7 +53,8 @@ export interface Config {
 export const CONFIG_VARIABLES = [
   'TABLE_NAME',
   'RECEIPTS_BUCKET',
-  'SITE_ORIGIN',
+  'PORTAL_ORIGIN',
+  'ADMIN_ORIGIN',
   'API_ORIGIN',
   'CUSTOMER_POOL_ID',
   'CUSTOMER_CLIENT_ID',
@@ -86,7 +99,8 @@ function isHttpsOrigin(value: string): boolean {
 const checks: Record<ConfigVariable, (value: string) => boolean> = {
   TABLE_NAME: (value) => TABLE.test(value),
   RECEIPTS_BUCKET: (value) => BUCKET.test(value),
-  SITE_ORIGIN: isHttpsOrigin,
+  PORTAL_ORIGIN: isHttpsOrigin,
+  ADMIN_ORIGIN: isHttpsOrigin,
   API_ORIGIN: isHttpsOrigin,
   CUSTOMER_POOL_ID: (value) => POOL_ID.test(value),
   CUSTOMER_CLIENT_ID: (value) => CLIENT_ID.test(value),
@@ -115,11 +129,18 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): C
     });
   };
   const region = value('AWS_REGION');
+  const tableName = value('TABLE_NAME');
+  const receiptsBucket = value('RECEIPTS_BUCKET');
+  const portalOrigin = value('PORTAL_ORIGIN');
+  const adminOrigin = value('ADMIN_ORIGIN');
+  // Each origin names one app (D39), so the two must differ.
+  if (portalOrigin === adminOrigin) throw new ConfigError('The environment variables PORTAL_ORIGIN and ADMIN_ORIGIN must differ.');
   return Object.freeze({
     region,
-    tableName: value('TABLE_NAME'),
-    receiptsBucket: value('RECEIPTS_BUCKET'),
-    siteOrigin: value('SITE_ORIGIN'),
+    tableName,
+    receiptsBucket,
+    portalOrigin,
+    adminOrigin,
     apiOrigin: value('API_ORIGIN'),
     customer: pool('CUSTOMER'),
     admin: pool('ADMIN'),

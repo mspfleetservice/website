@@ -28,9 +28,9 @@ Every Astro script sets `ASTRO_TELEMETRY_DISABLED=1`, so Astro sends no usage da
 |---|---|
 | `astro.config.mjs` | The Astro settings: `site`, the address the site is published at, and the inlined stylesheet. |
 | `src/data/business.ts` | Every business fact: the name, the legal name, the headline, the description, the lede, the specialty, the area, the vehicle classes, the makes, the services, the steps, the hours, the phone, the email, the address and the trademark notice. |
-| `src/data/options.ts` | The two switches: the customer login path and the two photos. |
+| `src/data/options.ts` | The two switches: the customer login and the two photos. |
 | `src/data/sections.ts` | The four page sections: the anchor, the menu label and the heading of each. |
-| `src/lib/links.ts` | The `tel:`, `mailto:` and Google Maps directions links, and `sitePathHref` for a link to a page of this site. |
+| `src/lib/links.ts` | The `tel:`, `mailto:` and Google Maps directions links, `sitePathHref` for a link to a page of this site, and `portalHref` for the customer app's home. |
 | `src/lib/address.ts` | The address on one line. |
 | `src/lib/hours.ts` | Times as the pages and the structured data write them, and the words for the open days. |
 | `src/lib/text.ts` | Lists, capitals and whole parts in running text. |
@@ -81,9 +81,9 @@ The hours are `business.hours`: the open days in week order, and the opening and
 
 ## The two switches
 
-`src/data/options.ts` holds what the owner switches on. Each switch is set there and nowhere else, and while it is `null` the pages show its off state. Both are off in this build, and `test/single-source.test.ts` checks that they are.
+`src/data/options.ts` holds what the owner switches on. Each switch is set there and nowhere else, and while it is off (`false` or `null`) the pages show its off state. Both are off in this build, and `test/single-source.test.ts` checks that they are.
 
-- **The customer login.** Set `customerLoginPath` to the site path of the login page, such as `/portal/`. A "Customer login" link then appears last in the header menu, with a person icon, and last in the footer menu, on both pages. The value must be a path on this site, one leading slash and no white space; a full URL, a protocol-relative `//host` or a relative path stops the build with "Not a site path: …". While it is `null`, nothing about the login renders.
+- **The customer login.** Set `customerLogin` to `true`. A "Customer login" link then appears last in the header menu, with a person icon, and last in the footer menu, on both pages. It leads to the customer app's home, `https://{PortalDomain}/` of the build's environment (`portalHref` in `src/lib/links.ts`). While it is `false`, nothing about the login renders.
 - **The photos.** Each of the two slots, `photos.opening` and `photos.location`, takes `{ image, alt }`:
   1. Put the photo in `src/assets/photos/` (for example `opening.jpg` or `location.jpg`): JPEG or PNG, landscape, at least 2400 by 1600 pixels, with the subject inside the middle 60 percent of the frame, because the crops run from about 0.9:1 to 16:9.
   2. Import it in `src/data/options.ts` and set `image` to it and `alt` to a short sentence that says what the photo shows, such as "A shuttle van on a lift in the service bay." The alternative text does not start with "Photo of", "Image of" or "Picture of".

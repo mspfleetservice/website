@@ -25,7 +25,9 @@ import {
   type World,
 } from './harness.ts';
 
-const site = 'https://dev.mspfleetservice.com';
+/** The pages of each app in msp-dev, the world's environment. */
+const portal = 'https://portal.dev.mspfleetservice.com';
+const adminApp = 'https://admin.dev.mspfleetservice.com';
 
 /** The audit lines a world logged, parsed. */
 const audits = (w: World): Record<string, unknown>[] =>
@@ -106,7 +108,7 @@ describe('GET /api/admin/customers', () => {
 
 describe('POST /api/admin/customers', () => {
   const create = (w: World, body: string, contentType = 'application/json') =>
-    w.call('POST /api/admin/customers', { session: w.sessions.S_D, headers: w.pageHeaders(contentType), body });
+    w.call('POST /api/admin/customers', { session: w.sessions.S_D, headers: w.pageHeaders('admin', contentType), body });
 
   it('creates the Cognito user, then the profile and login link; 201 with the new customer, invited', async () => {
     const w = await createWorld();
@@ -115,7 +117,7 @@ describe('POST /api/admin/customers', () => {
     const response = await handler(
       w.event('POST /api/admin/customers', {
         session: w.sessions.S_D,
-        headers: w.pageHeaders('application/json'),
+        headers: w.pageHeaders('admin', 'application/json'),
         body: JSON.stringify({ ...NEW_CUSTOMER, email: `  ${NEW_CUSTOMER.email.toUpperCase()} ` }),
       }),
     );
@@ -208,7 +210,7 @@ describe('POST /api/admin/customers', () => {
     w.store.failNext('createCustomer', new Error('Transaction failed.'));
     w.pool.failNext('AdminDeleteUser', cognitoDown);
     const response = await w.adminWith({ newId: () => customerId })(
-      w.event('POST /api/admin/customers', { session: w.sessions.S_D, headers: w.pageHeaders('application/json'), body: JSON.stringify(NEW_CUSTOMER) }),
+      w.event('POST /api/admin/customers', { session: w.sessions.S_D, headers: w.pageHeaders('admin', 'application/json'), body: JSON.stringify(NEW_CUSTOMER) }),
     );
     expect(response.statusCode).toBe(500);
     expect(errorCodeOf(response)).toBe('partial_create');
@@ -298,7 +300,7 @@ describe('POST /api/admin/customers/{customerId}/invitation', () => {
   async function invited(w: World): Promise<string> {
     const response = await w.call('POST /api/admin/customers', {
       session: w.sessions.S_D,
-      headers: w.pageHeaders('application/json'),
+      headers: w.pageHeaders('admin', 'application/json'),
       body: JSON.stringify(NEW_CUSTOMER),
     });
     w.pool.calls.length = 0;
@@ -556,7 +558,7 @@ describe('POST /api/admin/customers/{customerId}/receipts', () => {
 describe('DELETE /api/admin/customers/{customerId}/receipts/{receiptId}', () => {
   const key = 'DELETE /api/admin/customers/{customerId}/receipts/{receiptId}';
   const remove = (w: World, customerId: string, receiptId: string) =>
-    w.call(key, { session: w.sessions.S_D, headers: w.pageHeaders(), pathParameters: { customerId, receiptId } });
+    w.call(key, { session: w.sessions.S_D, headers: w.pageHeaders('admin'), pathParameters: { customerId, receiptId } });
 
   it('deletes the file, then the record; receipt_delete; 204; the old file link goes to the notice', async () => {
     const w = await createWorld();
@@ -569,7 +571,7 @@ describe('DELETE /api/admin/customers/{customerId}/receipts/{receiptId}', () => 
       expect.objectContaining({ event: 'receipt_delete', actorSub: w.adminD.sub, customerId: w.B.profile.customerId, receiptId: w.B.receipt.receiptId }),
     ]);
     const link = await w.call('GET /api/receipts/{receiptId}/file', { session: w.sessions.S_B, pathParameters: { receiptId: w.B.receipt.receiptId } });
-    expect(locationOf(link)).toBe(`${site}/portal/?error=file`);
+    expect(locationOf(link)).toBe(`${portal}/?error=file`);
   });
 
   it.each([
@@ -600,7 +602,7 @@ describe('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file', () =
   const key = 'GET /api/admin/customers/{customerId}/receipts/{receiptId}/file';
   const file = (w: World, customerId: string, receiptId: string, query = '') =>
     w.call(key, { session: w.sessions.S_D, pathParameters: { customerId, receiptId }, query });
-  const notice = (customerId: string) => `${site}/admin/customer/?id=${customerId}&error=file`;
+  const notice = (customerId: string) => `${adminApp}/customer/?id=${customerId}&error=file`;
 
   it('presigns the receipt of the path’s customer', async () => {
     const w = await createWorld();
@@ -633,6 +635,14 @@ describe('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file', () =
     const response = await file(w, customerId, receiptId, query);
     expect(response.statusCode).toBe(303);
     expect(locationOf(response)).toBe(notice(customerId));
+    expect(w.filesCalls).toEqual([]);
+  });
+
+  it('without a session goes to the admin app’s home, never the marketing site', async () => {
+    const w = await createWorld();
+    const response = await w.call(key, { pathParameters: { customerId: w.B.profile.customerId, receiptId: w.B.receipt.receiptId } });
+    expect(response.statusCode).toBe(303);
+    expect(locationOf(response)).toBe(`${adminApp}/`);
     expect(w.filesCalls).toEqual([]);
   });
 

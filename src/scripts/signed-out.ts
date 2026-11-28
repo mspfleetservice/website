@@ -1,7 +1,9 @@
 /**
- * /signed-out/ (section 6.7 of the portal specification). A sign-in that did
- * not finish comes back here with ?error=signin (section 4.4), and the
- * heading then says so. The page makes no request.
+ * /signed-out/ of either app (section 6.7 of the portal specification). Each
+ * app has its own page on its own host, with its own link to its own root; a
+ * sign-in that did not finish comes back to the page of its app with
+ * ?error=signin (section 4.4), and the heading then says so, in the same
+ * words in both apps. The page makes no request.
  *
  * initSignedOut does it for one document and its window;
  * src/scripts/entry/signed-out.ts calls it for the page, and the tests call

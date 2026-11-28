@@ -2,12 +2,15 @@
  * Server-side sessions (decision D8 and section 4.2 of the specification).
  *
  * The browser holds only the session ID, a 256-bit random value in the
- * HttpOnly cookie `__Host-Http-session`; the table holds the session under
+ * HttpOnly cookie of its app, `__Host-Http-customer-session` or
+ * `__Host-Http-admin-session` (D39); the table holds the session under
  * the SHA-256 hash of that ID (keys.ts), so reading the table never yields a
  * usable cookie. A session ends on the server: at sign-out, 8 hours after it
  * was made, after 30 minutes without recorded activity, and when its customer
  * or administrator record is turned off or names a later
- * `sessionsValidAfter`. OWASP asks for timeouts enforced on the server and
+ * `sessionsValidAfter`. Each app reads only its own cookie, so a customer who
+ * is also signed in as an administrator in the same browser keeps two
+ * separate sessions (section 7, "One application attacking another"). OWASP asks for timeouts enforced on the server and
  * for sessions that end on the server
  * (https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
  *
@@ -18,7 +21,7 @@
  */
 import type { SessionRole } from '../contract.ts';
 import { epochSeconds, type Clock } from './clock.ts';
-import { SESSION_COOKIE, SESSION_MAX_AGE_S, readCookie, sessionCookie, type HttpEvent } from './http.ts';
+import { SESSION_COOKIES, SESSION_MAX_AGE_S, readCookie, sessionCookie, type HttpEvent } from './http.ts';
 import { newToken } from './keys.ts';
 import {
   ItemMissingError,
@@ -95,9 +98,14 @@ export type SessionCheck<S> = { readonly ok: true; readonly session: S } | { rea
 const SIGNED_OUT = Object.freeze({ ok: false, failure: 'signed_out' } as const);
 const NOT_FOUND = Object.freeze({ ok: false, failure: 'not_found' } as const);
 
-/** The session ID in the request's cookie, when it has the shape of one; anything else names no session. */
-export function sessionIdOf(event: HttpEvent): string | undefined {
-  const value = readCookie(event, SESSION_COOKIE);
+/**
+ * The session ID in the app's own session cookie, when it has the shape of
+ * one; anything else names no session. No other cookie is read: neither the
+ * other app's nor the one shared session cookie of the time before each app
+ * had its own, which ends with its own `Max-Age` (section 4.2).
+ */
+export function sessionIdOf(event: HttpEvent, app: SessionRole): string | undefined {
+  const value = readCookie(event, SESSION_COOKIES[app]);
   return value !== undefined && SESSION_ID.test(value) ? value : undefined;
 }
 
@@ -120,16 +128,17 @@ export function recordAllows(
 
 /**
  * Starts a session after a successful callback (section 4.4, steps 5 and 6):
- * deletes the session the request's cookie names, if any, makes a new
- * session ID, and puts the session with `createdAtMs` and `lastSeenAt` now
- * and `expiresAt` 8 hours later. Answers the ID and its `Set-Cookie` value.
+ * deletes the session the request's cookie of the identity's app names, if
+ * any, and no session of the other app; makes a new session ID; and puts the
+ * session with `createdAtMs` and `lastSeenAt` now and `expiresAt` 8 hours
+ * later. Answers the ID and the `Set-Cookie` value of that app's cookie.
  */
 export async function startSession(
   deps: SessionDeps,
   event: HttpEvent,
   identity: SessionIdentity,
 ): Promise<{ id: string; cookie: string }> {
-  const previous = sessionIdOf(event);
+  const previous = sessionIdOf(event, identity.role);
   if (previous !== undefined) await deps.store.deleteSession(previous);
   const now = deps.clock.now();
   const id = newToken();
@@ -139,16 +148,16 @@ export async function startSession(
       ? { role: 'customer', customerId: identity.customerId, ...times }
       : { role: 'admin', email: identity.email, ...times };
   await deps.store.putSession(id, record);
-  return { id, cookie: sessionCookie(id) };
+  return { id, cookie: sessionCookie(identity.role, id) };
 }
 
 /**
- * Ends the session the request's cookie names, if any (section 5.5), and
- * answers the session it deleted, so sign-out can pick the matching pool's
- * logout. Without a session ID it reads and writes nothing.
+ * Ends the session the app's own cookie names, if any (section 5.5), and
+ * answers the session it deleted. The other app's session is not touched.
+ * Without a session ID it reads and writes nothing.
  */
-export async function endSession(deps: Pick<SessionDeps, 'store'>, event: HttpEvent): Promise<SessionRecord | undefined> {
-  const id = sessionIdOf(event);
+export async function endSession(deps: Pick<SessionDeps, 'store'>, event: HttpEvent, app: SessionRole): Promise<SessionRecord | undefined> {
+  const id = sessionIdOf(event, app);
   return id === undefined ? undefined : deps.store.deleteSession(id);
 }
 
@@ -156,7 +165,10 @@ export async function endSession(deps: Pick<SessionDeps, 'store'>, event: HttpEv
  * The session check of section 4.2, run before every route whose role is
  * not `none`:
  *
- * 1. No session cookie, or one that is not a session ID → `signed_out`.
+ * 1. Pick the app: the route's role for a `customer` or `admin` route,
+ *    otherwise `originApp`, the app of the request's `Origin`. Read that
+ *    app's session cookie and no other. No app, no cookie, or a value that
+ *    is not a session ID → `signed_out`.
  * 2. GetItem of the session; missing → `signed_out`.
  * 3. Past `expiresAt`, or more than 30 minutes since `lastSeenAt` → delete it, `signed_out`.
  * 4. For a `customer` or `admin` route, a session of the other role → `not_found`; nothing is written.
@@ -167,15 +179,22 @@ export async function endSession(deps: Pick<SessionDeps, 'store'>, event: HttpEv
  *    A session deleted in between, by a sign-out in another tab, is
  *    `signed_out`.
  *
- * `any` (`GET /api/me`) runs every step but the fourth.
+ * `any` (`GET /api/me`) runs every step but the fourth. So that the portal's
+ * origin can only answer the customer form and the admin app's only the
+ * admin form (section 4.4), a session of the other role under the app's
+ * cookie is no session of that app there: `signed_out`, and nothing is
+ * written, because it is the other app's session.
  */
 export async function requireSession<R extends SessionRequirement>(
   deps: SessionDeps,
   event: HttpEvent,
   role: R,
+  originApp?: SessionRole,
 ): Promise<SessionCheck<SessionOf<R>>> {
   const { store, clock } = deps;
-  const id = sessionIdOf(event);
+  const app = role === 'any' ? originApp : (role as SessionRole);
+  if (app === undefined) return SIGNED_OUT;
+  const id = sessionIdOf(event, app);
   if (id === undefined) return SIGNED_OUT;
   const record = await store.getSession(id);
   if (record === undefined) return SIGNED_OUT;
@@ -184,7 +203,7 @@ export async function requireSession<R extends SessionRequirement>(
     await store.deleteSession(id);
     return SIGNED_OUT;
   }
-  if (role !== 'any' && record.role !== role) return NOT_FOUND;
+  if (record.role !== app) return role === 'any' ? SIGNED_OUT : NOT_FOUND;
 
   let session: ValidSession;
   if (record.role === 'customer') {

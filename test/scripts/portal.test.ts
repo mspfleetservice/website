@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-/** @vitest-environment-options { "url": "https://shop.example/portal/" } */
+/** @vitest-environment-options { "url": "https://portal.shop.example/" } */
 /**
- * src/scripts/portal.ts under happy-dom, on a page with the element hooks of
- * section 6.2, with a fake fetch and a fake location: every state and text
- * of section 6.4, the API's error codes, "Try again", and that every request
- * carries the credentials, the CSRF header and the page's API origin.
+ * src/scripts/portal.ts under happy-dom, on the customer app's root in the
+ * app shell, with the element hooks of section 6.2, a fake fetch and a fake
+ * location: every state and text of section 6.4, the API's error codes, "Try
+ * again", and that every request carries the credentials, the CSRF header and
+ * the page's API origin.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeResponse, Receipt } from '../../api/src/contract';
@@ -15,9 +16,26 @@ const ORIGIN = 'https://api.shop.example';
 const SHOP = 'MSP Fleet Service';
 const PHONE = '(651) 384-0011';
 
-const PAGE = `
+/** An icon as Icon.astro writes it: hidden from assistive technology. */
+const ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2"></path></svg>';
+
+/** The customer app's sidebar (section 6.2): the shop's name, Receipts, the help entry, then the session line and Sign out. */
+const NAV = `
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <button id="menu-open" type="button">Menu</button>
+  <nav id="app-nav" aria-label="${SHOP} customer app">
+    <button id="menu-close" type="button">Close menu</button>
+    <a href="/" aria-current="page">${SHOP}</a>
+    <ul>
+      <li><a href="/" aria-current="page">${ICON}<span class="app-nav-text">Receipts</span></a></li>
+      <li><a href="tel:+16513840011">${ICON}<span class="app-nav-text">Call ${PHONE}</span></a></li>
+    </ul>
+    <div id="session" hidden><p id="session-name"></p></div>
+    <button id="sign-out" type="button" hidden>${ICON}<span class="app-nav-text">Sign out</span></button>
+  </nav>`;
+
+const PAGE = `${NAV}
   <main id="main" data-api-origin="${ORIGIN}">
-    <div id="session" hidden><p id="session-name"></p><button id="sign-out" type="button" class="button button-outline-dark">Sign out</button></div>
     <section class="band"><div class="wrap">
       <h1 class="section-title">Your receipts</h1>
       <p id="no-js">This page needs JavaScript. Turn it on, then reload the page.</p>
@@ -133,6 +151,7 @@ describe('not signed in', () => {
       expect(text('status')).toBe('Taking you to sign in…');
       expect(assign).toHaveBeenCalledExactlyOnceWith(`${ORIGIN}/api/auth/customer/login`);
       expect($('receipts').hidden).toBe(true);
+      expect([$('session').hidden, $('sign-out').hidden]).toEqual([true, true]);
     });
   }
 
@@ -158,8 +177,22 @@ describe('empty', () => {
     expect($('receipts-list').children).toHaveLength(0);
     expect($('session').hidden).toBe(false);
     expect(text('session-name')).toBe('Signed in as Juniper Freight');
+    expect($('sign-out').hidden).toBe(false);
+    expect(text('sign-out')).toBe('Sign out');
     expect(text('status')).toBe('');
     expect(text('alert')).toBe('');
+  });
+
+  it('leaves the sidebar as the page has it, its links from the app\'s root', async () => {
+    signedIn([]);
+    const { done } = start();
+    await done;
+    const links = [...$('app-nav').querySelectorAll('a')];
+    expect(links.map((link) => [link.getAttribute('href'), link.textContent, link.getAttribute('aria-current')])).toEqual([
+      ['/', SHOP, 'page'],
+      ['/', 'Receipts', 'page'],
+      ['tel:+16513840011', `Call ${PHONE}`, null],
+    ]);
   });
 });
 
@@ -291,20 +324,24 @@ describe('sign-out', () => {
     $('sign-out').click();
     await flush();
     expect(text('alert')).toBe('We could not sign you out. Try again.');
+    expect([text('sign-out'), $<HTMLButtonElement>('sign-out').disabled]).toEqual(['Sign out', false]);
     expect(assign).not.toHaveBeenCalled();
     const logout = fake.calls.find(({ key }) => key === 'POST /api/auth/logout');
     expect(logout?.init.body).toBe('{}');
   });
 
-  it('signs the customer out', async () => {
+  it('signs the customer out, through the sign-in host back to the app\'s own signed-out page', async () => {
     signedIn();
-    fake.answer('POST /api/auth/logout', { status: 200, body: { location: 'https://shop-login.auth.us-east-1.amazoncognito.com/logout?client_id=abc' } });
+    const location = 'https://auth.portal.shop.example/logout?client_id=abc&logout_uri=https%3A%2F%2Fportal.shop.example%2Fsigned-out%2F';
+    fake.answer('POST /api/auth/logout', { status: 200, body: { location } });
     const { assign, done } = start();
     await done;
     $('sign-out').click();
     expect(text('sign-out')).toBe('Signing out…');
+    expect($<HTMLButtonElement>('sign-out').disabled).toBe(true);
+    expect($('sign-out').querySelector('svg')).not.toBeNull();
     await flush();
-    expect(assign).toHaveBeenCalledExactlyOnceWith('https://shop-login.auth.us-east-1.amazoncognito.com/logout?client_id=abc');
+    expect(assign).toHaveBeenCalledExactlyOnceWith(location);
   });
 });
 

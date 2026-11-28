@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-/** @vitest-environment-options { "url": "https://shop.example/admin/" } */
+/** @vitest-environment-options { "url": "https://admin.shop.example/" } */
 /**
- * src/scripts/admin.ts under happy-dom, on a page with the element hooks of
- * section 6.2, with a fake fetch and a fake location: every state and text
- * of section 6.5, the "Add customer" form with the API's answers, "Try
- * again", and that every request carries the credentials, the CSRF header
- * and the page's API origin.
+ * src/scripts/admin.ts under happy-dom, on the admin app's root in the app
+ * shell, with the element hooks of section 6.2, a fake fetch and a fake
+ * location: every state and text of section 6.5, the "Add customer" form with
+ * the API's answers, "Try again", the links from the app's root, and that
+ * every request carries the credentials, the CSRF header and the page's API
+ * origin.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdminCustomer, MeResponse } from '../../api/src/contract';
@@ -22,10 +23,23 @@ const field = (id: string, label: string, hint = ''): string => `
     <input id="${id}" type="text"${hint ? ` aria-describedby="${id}-hint"` : ''}>
   </div>`;
 
+/** An icon as Icon.astro writes it: hidden from assistive technology. */
+const ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6"></path></svg>';
+
+/** The admin app's sidebar (section 6.2): the shop's name, Customers, then the session line and Sign out. */
 const PAGE = `
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <button id="menu-open" type="button">Menu</button>
+  <nav id="app-nav" aria-label="Juniper Repair admin app">
+    <button id="menu-close" type="button">Close menu</button>
+    <a href="/" aria-current="page">Juniper Repair</a>
+    <ul><li><a href="/" aria-current="page">${ICON}<span class="app-nav-text">Customers</span></a></li></ul>
+    <div id="session" hidden><p id="session-name"></p></div>
+    <button id="sign-out" type="button" hidden>${ICON}<span class="app-nav-text">Sign out</span></button>
+  </nav>
   <main id="main" data-api-origin="${ORIGIN}">
-    <div id="session" hidden><p id="session-name"></p><button id="sign-out" type="button" class="button button-outline-dark">Sign out</button></div>
     <section class="band"><div class="wrap">
+      <p id="no-js">This page needs JavaScript. Turn it on, then reload the page.</p>
       <h1 class="section-title">Customers</h1>
       <div id="status" role="status"></div>
       <div id="alert" role="alert"></div>
@@ -181,6 +195,7 @@ describe('not signed in', () => {
     expect(assign).toHaveBeenCalledExactlyOnceWith(`${ORIGIN}/api/auth/admin/login`);
     expect(text('status')).not.toBe('Taking you to sign in…');
     expect($('customers').hidden).toBe(true);
+    expect([$('session').hidden, $('sign-out').hidden]).toEqual([true, true]);
   });
 
   it("goes to the staff sign-in with a customer's session", async () => {
@@ -201,12 +216,13 @@ describe('empty', () => {
     expect($('customers-table').hidden).toBe(true);
     expect(text('session-name')).toBe('Signed in as staff@shop.example');
     expect($('session').hidden).toBe(false);
+    expect([$('sign-out').hidden, text('sign-out')]).toEqual([false, 'Sign out']);
     expect(text('status')).toBe('');
   });
 });
 
 describe('list', () => {
-  it('shows a row per customer with its login text and an "Open" link', async () => {
+  it('shows a row per customer with its login text and an "Open" link to its page, from the app\'s root', async () => {
     signedIn();
     await start();
     expect($('customers-empty').hidden).toBe(true);
@@ -220,8 +236,10 @@ describe('list', () => {
     ]);
     const links = [...$('customers-table').querySelectorAll('tbody a')];
     expect(links.map((link) => [link.className, link.getAttribute('href'), link.childNodes[0]?.textContent, link.querySelector('.visually-hidden')?.textContent])).toEqual(
-      customers.map(({ id, companyName }) => ['text-link', `/admin/customer/?id=${id}`, 'Open', ` ${companyName}`]),
+      customers.map(({ id, companyName }) => ['text-link', `/customer/?id=${id}`, 'Open', ` ${companyName}`]),
     );
+    // On the admin app's own host, the link opens its customer page there.
+    expect((links[0] as HTMLAnchorElement).href).toBe(`https://admin.shop.example/customer/?id=${customers[0]!.id}`);
     expect($('customers-table').querySelector('tbody b, tbody couriers')).toBeNull();
     expect([...$('customers-table').querySelectorAll('tbody td')]).toHaveLength(25);
   });
@@ -232,6 +250,12 @@ describe('list', () => {
     expect(rows()).toEqual([['Quarry & Pine <Couriers>', 'Sky Sample', 'sky@quarry.example', 'Active', 'Open Quarry & Pine <Couriers>']]);
     expect($('customers-table').hidden).toBe(false);
     expect($('customers-empty').hidden).toBe(true);
+  });
+
+  it('encodes the ID it puts in the "Open" link', async () => {
+    signedIn([customer({ id: 'a&b c' })]);
+    await start();
+    expect($('customers-table').querySelector('tbody a')?.getAttribute('href')).toBe('/customer/?id=a%26b%20c');
   });
 
   it('says "Turned off" for a turned-off profile even when the login still says active', async () => {
@@ -447,6 +471,34 @@ describe('Add customer', () => {
     submit();
     await flush();
     expect(assign).toHaveBeenCalledExactlyOnceWith(`${ORIGIN}/api/auth/admin/login`);
+  });
+});
+
+describe('sign-out', () => {
+  it("signs the administrator out, through the staff sign-in host back to the admin app's own signed-out page", async () => {
+    signedIn();
+    const location = 'https://auth.admin.shop.example/logout?client_id=xyz&logout_uri=https%3A%2F%2Fadmin.shop.example%2Fsigned-out%2F';
+    const held = gate();
+    fake.answer('POST /api/auth/logout', { status: 200, body: { location }, wait: held.wait });
+    const { assign } = await start();
+    const button = $<HTMLButtonElement>('sign-out');
+    button.click();
+    expect([text('sign-out'), button.disabled]).toEqual(['Signing out…', true]);
+    expect(button.querySelector('svg')).not.toBeNull();
+    held.open();
+    await flush();
+    expect(assign).toHaveBeenCalledExactlyOnceWith(location);
+  });
+
+  it('says it could not sign the administrator out, and gives the entry back', async () => {
+    signedIn();
+    fake.answer('POST /api/auth/logout', 'offline');
+    const { assign } = await start();
+    $('sign-out').click();
+    await flush();
+    expect(text('alert')).toBe('We could not sign you out. Try again.');
+    expect([text('sign-out'), $<HTMLButtonElement>('sign-out').disabled]).toEqual(['Sign out', false]);
+    expect(assign).not.toHaveBeenCalled();
   });
 });
 

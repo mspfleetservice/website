@@ -28,7 +28,7 @@ import type {
   UploadReceiptResponse,
 } from '../contract.ts';
 import { createReceiptFiles, isObjectExists, type ReceiptFiles } from '../lib/files.ts';
-import { UpstreamError, apiError, conflict, errorResponse, json, noContent, redirect, sitePage, type Handler, type HttpResponse } from '../lib/http.ts';
+import { UpstreamError, apiError, appPage, conflict, errorResponse, json, noContent, redirect, type Handler, type HttpResponse } from '../lib/http.ts';
 import { newId } from '../lib/keys.ts';
 import { readPdfUpload } from '../lib/pdf.ts';
 import type { AdminSession } from '../lib/session.ts';
@@ -310,7 +310,7 @@ export function createAdminRouter(deps: AdminDeps): Handler {
    * the customer's file route, scoped by the path's customer. A receipt that
    * is missing, a receipt ID that is not a UUID v4 and a bad `disposition` go
    * back to the customer's page with its notice,
-   * `https://{SiteDomain}/admin/customer/?id={customerId}&error=file`. A
+   * `https://{AdminDomain}/customer/?id={customerId}&error=file`. A
    * customer ID that is not a UUID v4 names no customer page, so it gets
    * 404 `not_found` (section 4.1).
    */
@@ -319,7 +319,7 @@ export function createAdminRouter(deps: AdminDeps): Handler {
     async handle({ event, query }) {
       const customerId = pathId(event, 'customerId');
       if (customerId === undefined) return notFound();
-      const fileMissing = redirect(303, sitePage(config.siteOrigin, '/admin/customer/', { id: customerId, error: 'file' }), config);
+      const fileMissing = redirect(303, appPage(config, 'admin', '/customer/', { id: customerId, error: 'file' }), config);
       const receiptId = pathId(event, 'receiptId');
       const disposition = dispositionOf(query.disposition);
       if (receiptId === undefined || disposition === undefined) return fileMissing;

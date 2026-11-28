@@ -6,12 +6,15 @@
  * (https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/examples/disclosure-navigation/),
  * so the landmark is there at every width. From 70rem the panel is an inline
  * row and the button is hidden; src/scripts/menu.ts opens and closes it below.
- * The customer login link renders only when options.customerLoginPath is set.
+ * The customer login link renders only when options.customerLogin is true.
+ * It leads to the customer app's home on its own host, https://{PortalDomain}/
+ * of the build's environment (src/lib/build-env.ts).
  */
 import { business } from '../data/business';
 import { options } from '../data/options';
 import { sections } from '../data/sections';
-import { sitePathHref, telHref } from '../lib/links';
+import { env } from '../lib/build-env';
+import { portalHref, telHref } from '../lib/links';
 import Icon from './Icon.astro';
 
 interface Props {
@@ -19,7 +22,7 @@ interface Props {
   linkBase: '' | '/';
 }
 const { linkBase } = Astro.props;
-const loginHref = options.customerLoginPath && sitePathHref(options.customerLoginPath);
+const loginHref = options.customerLogin && portalHref(env);
 ---
 <header class="site-header" data-band="dark">
   <div class="header-bar wrap">

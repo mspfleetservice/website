@@ -1,14 +1,23 @@
 /**
  * The authorization tests of section 9.2 of the specification, AZ1 to
- * AZ19, against the real routers inside the real `wrapHandler`, with the
+ * AZ22, against the real routers inside the real `wrapHandler`, with the
  * in-memory store and the fakes of S3, Cognito and managed login. Every
  * "every route" row loops over `api/src/routes.ts`, so a new route is tested
  * without editing this file. The harness fails any test whose response
- * redirects to a host other than the site, a login domain or the bucket.
+ * sends the browser anywhere but the route's own app, that app's login
+ * domain or the bucket (D39).
+ *
+ * "As S_A" on an admin route, and "as S_D" on a customer route, present the
+ * session's ID in the cookie the route reads: the case step 4 of section 4.2
+ * answers with 404. The same sessions in their own app's cookie, as a
+ * browser holds them, are refused before that (AZ20 to AZ22 and the cookie
+ * rows below).
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { isoUtc } from '../../src/lib/clock.ts';
-import { SESSION_COOKIE } from '../../src/lib/http.ts';
+import type { SessionRole } from '../../src/contract.ts';
+import { LOGIN_COOKIES, SESSION_COOKIES, appOrigin, clearSessionCookie } from '../../src/lib/http.ts';
 import { routeKey, routes, type Route } from '../../src/routes.ts';
 import { testConfig } from '../fixtures/fake-provider.ts';
 import {
@@ -33,7 +42,12 @@ function noWrites(w: World): void {
   expect(w.filesCalls).toEqual([]);
 }
 
-const site = 'https://dev.mspfleetservice.com';
+/** The pages of each app in msp-dev, the world's environment. */
+const portal = 'https://portal.dev.mspfleetservice.com';
+const adminApp = 'https://admin.dev.mspfleetservice.com';
+/** The home page a signed-out navigation route sends the browser to: its own app's. */
+const homeOf = (route: Route): string => (route.role === 'admin' ? `${adminApp}/` : `${portal}/`);
+const other = (app: SessionRole): SessionRole => (app === 'customer' ? 'admin' : 'customer');
 
 /** The same request with one query parameter no route lists added, which the router would answer 400 `bad_request`. */
 const withUnknownParameter = (options: RequestOptions): RequestOptions => ({
@@ -64,7 +78,7 @@ describe('AZ2 and AZ3: B’s receipt on the customer file route as S_A', () => {
       pathParameters: { receiptId: w.B.receipt.receiptId },
     });
     expect(response.statusCode).toBe(303);
-    expect(locationOf(response)).toBe(`${site}/portal/?error=file`);
+    expect(locationOf(response)).toBe(`${portal}/?error=file`);
     expect(w.filesCalls).toEqual([]);
     expect(w.bucket.requests).toEqual([]);
   });
@@ -112,18 +126,25 @@ describe('AZ4: every route with role admin, as S_A', () => {
     },
   );
 
-  it('AC11: the admin file link of B’s receipt, opened as A, is 404 with no PDF, and a console fetch of the customer list is 404', async () => {
+  it('AC11: the admin file link of B’s receipt, opened as A, gives no PDF, and a console fetch of the customer list from the portal is 400', async () => {
     const w = await createWorld();
-    const file = await w.call('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file', {
-      session: w.sessions.S_A,
-      pathParameters: { customerId: w.B.profile.customerId, receiptId: w.B.receipt.receiptId },
-    });
-    expect(file.statusCode).toBe(404);
-    expect(errorCodeOf(file)).toBe('not_found');
-    const list = await w.call('GET /api/admin/customers', { session: w.sessions.S_A });
-    expect(list.statusCode).toBe(404);
+    const key = 'GET /api/admin/customers/{customerId}/receipts/{receiptId}/file';
+    const path = { customerId: w.B.profile.customerId, receiptId: w.B.receipt.receiptId };
+    // S_A's ID in the admin cookie: the session check finds a customer session on an admin route.
+    const smuggled = await w.call(key, { session: w.sessions.S_A, pathParameters: path });
+    expect(smuggled.statusCode).toBe(404);
+    expect(errorCodeOf(smuggled)).toBe('not_found');
+    // A's browser holds only the customer cookie, and an admin route reads only the admin cookie: signed out of the admin app.
+    const browser = await w.call(key, { session: w.sessions.S_A, cookieApp: 'customer', pathParameters: path });
+    expect(browser.statusCode).toBe(303);
+    expect(locationOf(browser)).toBe(`${adminApp}/`);
+    // The portal's console sends the portal's Origin, which an admin route refuses (D39, AZ20).
+    const list = await w.call('GET /api/admin/customers', { session: w.sessions.S_A, app: 'customer', cookieApp: 'customer' });
+    expect(list.statusCode).toBe(400);
+    expect(errorCodeOf(list)).toBe('bad_request');
     expect(list.body).not.toContain(w.B.profile.email);
     noWrites(w);
+    expect(w.hasSession(w.sessions.S_A)).toBe(true);
   });
 });
 
@@ -138,7 +159,7 @@ describe('AZ5: the customer routes as S_D', () => {
       pathParameters: { receiptId: w.A.receipt.receiptId },
     });
     expect(file.statusCode).toBe(303);
-    expect(locationOf(file)).toBe(`${site}/portal/?error=file`);
+    expect(locationOf(file)).toBe(`${portal}/?error=file`);
     noWrites(w);
   });
 });
@@ -151,7 +172,7 @@ describe('AZ6: every route whose role is not none, with no cookie', () => {
     const response = await w.call(route, w.validRequest(route));
     if (route.kind === 'navigation') {
       expect(response.statusCode).toBe(303);
-      expect(locationOf(response)).toBe(route.role === 'admin' ? `${site}/admin/` : `${site}/portal/`);
+      expect(locationOf(response)).toBe(homeOf(route));
     } else {
       expect(response.statusCode).toBe(401);
       expect(errorCodeOf(response)).toBe('signed_out');
@@ -167,7 +188,7 @@ describe('AZ6: every route whose role is not none, with no cookie', () => {
       const response = await w.call(route, withUnknownParameter(w.validRequest(route)));
       if (route.kind === 'navigation') {
         expect(response.statusCode).toBe(303);
-        expect(locationOf(response)).toBe(route.role === 'admin' ? `${site}/admin/` : `${site}/portal/`);
+        expect(locationOf(response)).toBe(homeOf(route));
       } else {
         expect(response.statusCode).toBe(401);
         expect(errorCodeOf(response)).toBe('signed_out');
@@ -235,7 +256,7 @@ describe('AZ9: the customer routes as S_C, a customer turned off', () => {
       pathParameters: { receiptId: w.C.receipt.receiptId },
     });
     expect(response.statusCode).toBe(303);
-    expect(locationOf(response)).toBe(`${site}/portal/`);
+    expect(locationOf(response)).toBe(`${portal}/`);
     expect(w.hasSession(w.sessions.S_C)).toBe(false);
     expect(w.filesCalls).toEqual([]);
   });
@@ -257,26 +278,51 @@ describe('AZ10: GET /api/receipts?customerId=<B> as S_A', () => {
   });
 });
 
-describe('AZ11: every fetch route as S_D, each with one CSRF fault', () => {
+describe('AZ11: every fetch route as S_D (and the customer routes as S_A), each with one CSRF or origin fault', () => {
   const fetchRoutes = routes.filter((route) => route.kind === 'fetch');
+  const envFile = (env: string): Record<string, unknown> =>
+    JSON.parse(readFileSync(new URL(`../../../infra/env/${env}`, import.meta.url), 'utf8')) as Record<string, unknown>;
 
   for (const env of ['msp-dev.json', 'msp-prod.json'] as const) {
-    const siteOrigin = testConfig(env).siteOrigin;
-    const otherOrigin = testConfig(env === 'msp-dev.json' ? 'msp-prod.json' : 'msp-dev.json').siteOrigin;
-    const faults: Record<string, Record<string, string>> = {
-      'no X-Portal-Request': { origin: siteOrigin, 'sec-fetch-site': 'same-site' },
-      'no Origin': { 'x-portal-request': '1', 'sec-fetch-site': 'same-site' },
-      [`the other environment’s Origin ${otherOrigin}`]: { 'x-portal-request': '1', origin: otherOrigin, 'sec-fetch-site': 'same-site' },
-      'an Amplify Origin': { 'x-portal-request': '1', origin: 'https://main.d1.amplifyapp.com', 'sec-fetch-site': 'same-site' },
-      'Sec-Fetch-Site: cross-site': { 'x-portal-request': '1', origin: siteOrigin, 'sec-fetch-site': 'cross-site' },
-      'Sec-Fetch-Site: same-origin': { 'x-portal-request': '1', origin: siteOrigin, 'sec-fetch-site': 'same-origin' },
+    const config = testConfig(env);
+    const otherEnv = testConfig(env === 'msp-dev.json' ? 'msp-prod.json' : 'msp-dev.json');
+    const marketingOrigin = `https://${envFile(env).siteDomain as string}`;
+    /** Each fault replaces the headers the page of `app` sends with a set that differs in one place. */
+    const faultsFor = (app: SessionRole): Record<string, Record<string, string>> => {
+      const own = appOrigin(config, app);
+      return {
+        'no X-Portal-Request': { origin: own, 'sec-fetch-site': 'same-site' },
+        'no Origin': { 'x-portal-request': '1', 'sec-fetch-site': 'same-site' },
+        [`the marketing site’s Origin ${marketingOrigin}`]: { 'x-portal-request': '1', origin: marketingOrigin, 'sec-fetch-site': 'same-site' },
+        [`the other environment’s portal ${otherEnv.portalOrigin}`]: { 'x-portal-request': '1', origin: otherEnv.portalOrigin, 'sec-fetch-site': 'same-site' },
+        [`the other environment’s admin app ${otherEnv.adminOrigin}`]: { 'x-portal-request': '1', origin: otherEnv.adminOrigin, 'sec-fetch-site': 'same-site' },
+        'an Amplify Origin': { 'x-portal-request': '1', origin: 'https://main.d1.amplifyapp.com', 'sec-fetch-site': 'same-site' },
+        'Sec-Fetch-Site: cross-site': { 'x-portal-request': '1', origin: own, 'sec-fetch-site': 'cross-site' },
+        'Sec-Fetch-Site: same-origin': { 'x-portal-request': '1', origin: own, 'sec-fetch-site': 'same-origin' },
+      };
     };
 
-    it.each(fetchRoutes.map((route) => [routeKey(route), route] as const))(`${env}: %s answers 400 bad_request to each fault and changes nothing`, async (_key, route: Route) => {
+    it(`${env}: the foreign origins are those section 9.2 names`, () => {
+      expect(marketingOrigin).toBe(env === 'msp-dev.json' ? 'https://dev.mspfleetservice.com' : 'https://mspfleetservice.com');
+      expect([config.portalOrigin, config.adminOrigin, otherEnv.portalOrigin, otherEnv.adminOrigin].sort()).toEqual([
+        'https://admin.dev.mspfleetservice.com',
+        'https://admin.mspfleetservice.com',
+        'https://portal.dev.mspfleetservice.com',
+        'https://portal.mspfleetservice.com',
+      ]);
+    });
+
+    const cases = fetchRoutes.flatMap((route) => [
+      [`${routeKey(route)} as S_D`, route, 'S_D'] as const,
+      ...(route.role === 'admin' ? [] : [[`${routeKey(route)} as S_A`, route, 'S_A'] as const]),
+    ]);
+
+    it.each(cases)(`${env}: %s answers 400 bad_request to each fault and changes nothing`, async (_name, route: Route, who) => {
       const w = await createWorld(env);
       const before = w.store.snapshot();
-      for (const [fault, headers] of Object.entries(faults)) {
-        const valid = w.validRequest(route, w.sessions.S_D);
+      const session = w.sessions[who];
+      for (const [fault, headers] of Object.entries(faultsFor(w.validRequest(route, session).app!))) {
+        const valid = w.validRequest(route, session);
         const contentType = valid.headers?.['content-type'];
         const response = await w.call(route, { ...valid, headers: { ...headers, ...(contentType === undefined ? {} : { 'content-type': contentType }) } });
         expect(response.statusCode, fault).toBe(400);
@@ -284,6 +330,7 @@ describe('AZ11: every fetch route as S_D, each with one CSRF fault', () => {
       }
       expect(w.store.calls).toEqual([]);
       expect(w.store.snapshot()).toEqual(before);
+      expect(w.hasSession(session)).toBe(true);
       noWrites(w);
     });
   }
@@ -292,6 +339,8 @@ describe('AZ11: every fetch route as S_D, each with one CSRF fault', () => {
     const w = await createWorld();
     const response = await w.call('GET /api/admin/customers', w.validRequest(route('GET /api/admin/customers'), w.sessions.S_D));
     expect(response.statusCode).toBe(200);
+    const receipts = await w.call('GET /api/receipts', w.validRequest(route('GET /api/receipts'), w.sessions.S_A));
+    expect(receipts.statusCode).toBe(200);
   });
 });
 
@@ -368,7 +417,7 @@ describe('AZ13: a token of the other pool', () => {
       claims: { iss: w.config.admin.issuer, aud: w.config.admin.clientId },
     });
     expect(run.response.statusCode).toBe(303);
-    expect(locationOf(run.response)).toBe(`${site}/signed-out/?error=signin`);
+    expect(locationOf(run.response)).toBe(`${portal}/signed-out/?error=signin`);
     expect(run.session).toBeUndefined();
     expect(w.store.calls.map((call) => call.method)).not.toContain('putSession');
   });
@@ -381,7 +430,7 @@ describe('AZ13: a token of the other pool', () => {
       claims: { iss: w.config.customer.issuer, aud: w.config.customer.clientId },
     });
     expect(run.response.statusCode).toBe(303);
-    expect(locationOf(run.response)).toBe(`${site}/signed-out/?error=signin`);
+    expect(locationOf(run.response)).toBe(`${adminApp}/signed-out/?error=signin`);
     expect(run.session).toBeUndefined();
     expect(w.store.calls.map((call) => call.method)).not.toContain('putSession');
   });
@@ -395,15 +444,24 @@ describe('AZ13: a token of the other pool', () => {
       query: new URLSearchParams({ code, state }).toString(),
       cookies: [cookie.slice(0, cookie.indexOf(';'))],
     });
-    expect(locationOf(response)).toBe(`${site}/signed-out/?error=signin`);
+    expect(locationOf(response)).toBe(`${adminApp}/signed-out/?error=signin`);
+    expect(w.store.calls.map((call) => call.method)).not.toContain('putSession');
+    expect(w.provider.tokenRequests).toEqual([]);
+    // The same state, moved into the admin login cookie, is still a customer login: refused, with no token request.
+    const moved = await w.call('GET /api/auth/admin/callback', {
+      query: new URLSearchParams({ code, state }).toString(),
+      cookies: [`${LOGIN_COOKIES.admin}=${cookie.slice(cookie.indexOf('=') + 1, cookie.indexOf(';'))}`],
+    });
+    expect(locationOf(moved)).toBe(`${adminApp}/signed-out/?error=signin`);
     expect(w.store.calls.map((call) => call.method)).not.toContain('putSession');
     expect(w.provider.tokenRequests).toEqual([]);
   });
 });
 
 describe('AZ14: a pool user with no access', () => {
-  const noAccess = (w: World, app: 'customer' | 'admin') =>
-    `https://${w.config[app].loginDomain}/logout?client_id=${w.config[app].clientId}&logout_uri=${encodeURIComponent(`${site}/signed-out/no-access/`)}`;
+  const pages: Record<SessionRole, string> = { customer: portal, admin: adminApp };
+  const noAccess = (w: World, app: SessionRole) =>
+    `https://${w.config[app].loginDomain}/logout?client_id=${w.config[app].clientId}&logout_uri=${encodeURIComponent(`${pages[app]}/signed-out/no-access/`)}`;
 
   it('a customer whose sub has no login link goes to the customer pool’s logout, with no session', async () => {
     const w = await createWorld();
@@ -411,7 +469,7 @@ describe('AZ14: a pool user with no access', () => {
     expect(run.response.statusCode).toBe(303);
     expect(locationOf(run.response)).toBe(noAccess(w, 'customer'));
     const url = new URL(locationOf(run.response));
-    expect(url.searchParams.get('logout_uri')).toBe(`${site}/signed-out/no-access/`);
+    expect(url.searchParams.get('logout_uri')).toBe(`${portal}/signed-out/no-access/`);
     expect(run.session).toBeUndefined();
     expect(w.store.calls.map((call) => call.method)).not.toContain('putSession');
   });
@@ -428,6 +486,7 @@ describe('AZ14: a pool user with no access', () => {
     const w = await createWorld();
     const run = await w.signInAs('admin', { sub: w.adminE.sub, email: w.adminE.email });
     expect(locationOf(run.response)).toBe(noAccess(w, 'admin'));
+    expect(new URL(locationOf(run.response)).searchParams.get('logout_uri')).toBe(`${adminApp}/signed-out/no-access/`);
     expect(run.session).toBeUndefined();
     expect(w.store.calls.map((call) => call.method)).not.toContain('putSession');
   });
@@ -488,7 +547,7 @@ describe('AZ18: A turned off and on again, with no request from S_A in between',
     expect(w.hasSession(w.sessions.S_A)).toBe(false);
 
     const run = await w.signInAs('customer', { sub: w.A.profile.cognitoSub, email: w.A.profile.email });
-    expect(locationOf(run.response)).toBe(`${site}/portal/`);
+    expect(locationOf(run.response)).toBe(`${portal}/`);
     expect(run.session).toBeDefined();
     const fresh = await w.call('GET /api/receipts', { session: run.session! });
     expect(fresh.statusCode).toBe(200);
@@ -508,10 +567,107 @@ describe('AZ19: D’s ADMIN# record set to disabled', () => {
   });
 });
 
+describe('AZ20: every fetch route of one app, from the page of the other app', () => {
+  const bound = routes.filter((route) => route.kind === 'fetch' && (route.role === 'customer' || route.role === 'admin'));
+
+  it('covers the fetch routes of both apps', () => {
+    expect(bound.some((route) => route.role === 'customer')).toBe(true);
+    expect(bound.some((route) => route.role === 'admin')).toBe(true);
+  });
+
+  it.each(bound.map((route) => [routeKey(route), route] as const))(
+    '%s, with its own session in its own cookie but the other app’s Origin, answers 400 bad_request and changes nothing',
+    async (_key, route: Route) => {
+      const w = await createWorld();
+      const app = route.role as SessionRole;
+      const session = app === 'admin' ? w.sessions.S_D : w.sessions.S_A;
+      const before = w.store.snapshot();
+      const response = await w.call(route, { ...w.validRequest(route, session, other(app)), cookieApp: app });
+      expect(response.statusCode).toBe(400);
+      expect(errorCodeOf(response)).toBe('bad_request');
+      expect(w.store.calls).toEqual([]);
+      expect(w.store.snapshot()).toEqual(before);
+      expect(w.hasSession(session)).toBe(true);
+      noWrites(w);
+    },
+  );
+});
+
+describe('One app’s cookie on the other app’s routes', () => {
+  const bound = routes.filter((route) => route.role === 'customer' || route.role === 'admin');
+
+  it.each(bound.map((route) => [routeKey(route), route] as const))(
+    '%s, from its own page with a valid session of its role in the other app’s cookie only, answers as signed out and reads no session',
+    async (_key, route: Route) => {
+      const w = await createWorld();
+      const app = route.role as SessionRole;
+      const session = app === 'admin' ? w.sessions.S_D : w.sessions.S_A;
+      const response = await w.call(route, { ...w.validRequest(route, session), cookieApp: other(app) });
+      if (route.kind === 'navigation') {
+        expect(response.statusCode).toBe(303);
+        expect(locationOf(response)).toBe(homeOf(route));
+      } else {
+        expect(response.statusCode).toBe(401);
+        expect(errorCodeOf(response)).toBe('signed_out');
+      }
+      expect(w.store.calls).toEqual([]);
+      expect(w.hasSession(session)).toBe(true);
+      noWrites(w);
+    },
+  );
+});
+
+describe('AZ21: a browser that holds both S_A and S_D', () => {
+  const both = (w: World): string[] => [`${SESSION_COOKIES.customer}=${w.sessions.S_A}`, `${SESSION_COOKIES.admin}=${w.sessions.S_D}`];
+
+  it('GET /api/me answers A from the portal and D from the admin app; sign-out from the portal ends S_A only', async () => {
+    const w = await createWorld();
+    const fromPortal = await w.call('GET /api/me', { app: 'customer', cookies: both(w) });
+    expect(fromPortal.statusCode).toBe(200);
+    expect(bodyOf(fromPortal)).toEqual({ role: 'customer', customer: { companyName: w.A.profile.companyName } });
+    const fromAdmin = await w.call('GET /api/me', { app: 'admin', cookies: both(w) });
+    expect(fromAdmin.statusCode).toBe(200);
+    expect(bodyOf(fromAdmin)).toEqual({ role: 'admin', email: w.adminD.email });
+
+    const logout = await w.call('POST /api/auth/logout', {
+      app: 'customer',
+      cookies: both(w),
+      headers: w.pageHeaders('customer', 'application/json'),
+      body: '{}',
+    });
+    expect(logout.statusCode).toBe(200);
+    expect(new URL((bodyOf(logout) as { location: string }).location).host).toBe(w.config.customer.loginDomain);
+    expect(logout.cookies).toEqual([clearSessionCookie('customer')]);
+    expect(w.hasSession(w.sessions.S_A)).toBe(false);
+    expect(w.hasSession(w.sessions.S_D)).toBe(true);
+    expect(w.store.writeCalls().map((call) => call.args[0])).toEqual([w.sessions.S_A]);
+
+    const still = await w.call('GET /api/admin/customers', { app: 'admin', cookies: both(w) });
+    expect(still.statusCode).toBe(200);
+    const after = await w.call('GET /api/me', { app: 'customer', cookies: both(w) });
+    expect(after.statusCode).toBe(401);
+  });
+});
+
+describe('AZ22: GET /api/me with only the other app’s cookie', () => {
+  it('answers 401 from the portal with only S_D’s admin cookie, and from the admin app with only S_A’s customer cookie', async () => {
+    const w = await createWorld();
+    const portalAsAdmin = await w.call('GET /api/me', { app: 'customer', cookies: [`${SESSION_COOKIES.admin}=${w.sessions.S_D}`] });
+    expect(portalAsAdmin.statusCode).toBe(401);
+    expect(errorCodeOf(portalAsAdmin)).toBe('signed_out');
+    const adminAsCustomer = await w.call('GET /api/me', { app: 'admin', cookies: [`${SESSION_COOKIES.customer}=${w.sessions.S_A}`] });
+    expect(adminAsCustomer.statusCode).toBe(401);
+    expect(errorCodeOf(adminAsCustomer)).toBe('signed_out');
+    expect(w.store.calls).toEqual([]);
+    expect(w.hasSession(w.sessions.S_A)).toBe(true);
+    expect(w.hasSession(w.sessions.S_D)).toBe(true);
+  });
+});
+
 describe('AZ17: the logs', () => {
   it('every admin write logs its event with actorSub', async () => {
     const w = await createWorld();
-    const json = { 'x-portal-request': '1', origin: site, 'sec-fetch-site': 'same-site', 'content-type': 'application/json' };
+    const json = w.pageHeaders('admin', 'application/json');
     const created = await w.call('POST /api/admin/customers', { session: w.sessions.S_D, headers: json, body: JSON.stringify(NEW_CUSTOMER) });
     expect(created.statusCode).toBe(201);
     const customerId = (bodyOf(created) as { customer: { id: string } }).customer.id;
@@ -550,13 +706,13 @@ describe('AZ17: the logs', () => {
     expect(failure).toMatchObject({ level: 'error', errorCode: 'unhandled', errorName: 'Error' });
   });
 
-  it('no line of AZ1 to AZ19 holds a seeded email, name, phone, title, cookie value, state, code or URL signature', () => {
+  it('no line of AZ1 to AZ22 holds a seeded email, name, phone, title, cookie value, state, code or URL signature', () => {
     expect(allLogLines.length).toBeGreaterThan(100);
     expect([...sensitiveValues].some((value) => value.length >= 40)).toBe(true);
     for (const line of allLogLines) {
       for (const value of sensitiveValues) expect(line, value).not.toContain(value);
       expect(line).not.toContain('X-Amz-Signature');
-      expect(line).not.toContain(SESSION_COOKIE);
+      for (const name of [...Object.values(SESSION_COOKIES), ...Object.values(LOGIN_COOKIES)]) expect(line).not.toContain(name);
     }
   });
 });

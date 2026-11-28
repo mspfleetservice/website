@@ -10,17 +10,36 @@
  * customer C, turned off; administrator D with an active `ADMIN#` record;
  * administrator E, a pool user with no `ADMIN#` record; sessions S_A, S_B,
  * S_C and S_D. Every name, address and title is invented.
+ *
+ * Each app has its own session cookie and origin (D39). A request goes, by
+ * default, from the page of the route's own app with that app's session
+ * cookie: the role of a `customer` or `admin` route, the app a login or
+ * callback path names, and for sign-out and `GET /api/me` the app of the
+ * session's role. So "as S_A" on an admin route presents S_A's ID in the
+ * admin cookie, the case step 4 of section 4.2 answers with 404; the options
+ * `app` and `cookieApp` send a request from another app or with another
+ * app's cookie, for the D39 rows.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Config } from '../../src/config.ts';
+import type { SessionRole } from '../../src/contract.ts';
 import { createAdminRouter, type AdminDeps } from '../../src/handlers/admin.ts';
 import { createAuthRouter, type AuthDeps } from '../../src/handlers/auth.ts';
 import { createCustomerRouter, type CustomerDeps } from '../../src/handlers/customer.ts';
 import type { RouterDeps } from '../../src/handlers/router.ts';
 import { isoUtc, manualClock, utcDate, type ManualClock } from '../../src/lib/clock.ts';
 import { createReceiptFiles, type ReceiptFiles } from '../../src/lib/files.ts';
-import { LOGIN_COOKIE, SESSION_COOKIE, wrapHandler, type Handler, type HttpEvent, type HttpResponse } from '../../src/lib/http.ts';
+import {
+  LOGIN_COOKIES,
+  SESSION_COOKIES,
+  appOrigin,
+  originApp,
+  wrapHandler,
+  type Handler,
+  type HttpEvent,
+  type HttpResponse,
+} from '../../src/lib/http.ts';
 import { newToken, sessionKey } from '../../src/lib/keys.ts';
 import { createLogger, type Logger } from '../../src/lib/log.ts';
 import { createSignIn, type SignIn } from '../../src/lib/oidc.ts';
@@ -221,13 +240,21 @@ export interface SeededCustomer {
 
 /** What a request carries besides its route. */
 export interface RequestOptions {
-  /** A session ID for the session cookie. */
+  /** A session ID, sent in the session cookie of `cookieApp`. */
   session?: string;
+  /**
+   * The app the request comes from: on a fetch route the `Origin` of its
+   * page, and the app whose session cookie carries `session`. By default
+   * the route's own app (see the file comment).
+   */
+  app?: SessionRole;
+  /** The app whose session cookie carries `session`, when it is not `app`. */
+  cookieApp?: SessionRole;
   /** More cookie entries, as API Gateway passes them. */
   cookies?: string[];
   pathParameters?: Record<string, string>;
   query?: string;
-  /** Replaces the default headers: for a fetch route, the three CSRF headers of the site's own page. */
+  /** Replaces the default headers: for a fetch route, the three CSRF headers of the app's own page. */
   headers?: Record<string, string>;
   body?: string;
   isBase64Encoded?: boolean;
@@ -286,7 +313,7 @@ export async function createWorld(env: 'msp-dev.json' | 'msp-prod.json' = 'msp-d
     customer: createCustomerRouter({ ...shared, files }),
     admin: createAdminRouter({ ...shared, files, logins }),
   };
-  const wrap = (router: Handler): Handler => wrapHandler(router, { siteOrigin: config.siteOrigin, logger, clock });
+  const wrap = (router: Handler): Handler => wrapHandler(router, { origins: config, logger, clock });
   const handlers: Record<RouteFunction, Handler> = {
     auth: wrap(routers.auth),
     customer: wrap(routers.customer),
@@ -337,10 +364,13 @@ export async function createWorld(env: 'msp-dev.json' | 'msp-prod.json' = 'msp-d
     requestContext: { requestId: 'seed', http: { method: 'GET', path: '/api/me', sourceIp: '198.51.100.7' } },
     isBase64Encoded: false,
   };
+  /** The role of every session this world made, so a request can send it from its own app by default. */
+  const sessionRoles = new Map<string, SessionRole>();
   /** A new session, as a callback would make it. */
   const newSession = async (identity: SessionIdentity): Promise<string> => {
     const { id } = await startSession({ store, clock }, bare, identity);
     sensitiveValues.add(id);
+    sessionRoles.set(id, identity.role);
     return id;
   };
   const customerSession = (customer: SeededCustomer): Promise<string> =>
@@ -359,15 +389,35 @@ export async function createWorld(env: 'msp-dev.json' | 'msp-prod.json' = 'msp-d
   lines.length = 0;
   let requestNumber = 0;
 
+  /**
+   * The app a request for the route comes from, unless `app` names one: the
+   * role of a `customer` or `admin` route, the app a login or callback path
+   * names, and otherwise the app of the session's role, or the portal.
+   */
+  function appOf(found: Route, options: Pick<RequestOptions, 'app' | 'session'>): SessionRole {
+    if (options.app !== undefined) return options.app;
+    if (found.role === 'customer' || found.role === 'admin') return found.role;
+    if (found.path.startsWith('/api/auth/admin/')) return 'admin';
+    if (found.path.startsWith('/api/auth/customer/')) return 'customer';
+    return (options.session === undefined ? undefined : sessionRoles.get(options.session)) ?? 'customer';
+  }
+
+  /** The three CSRF headers the page of `app` sends on a fetch route. */
+  const csrfHeaders = (app: SessionRole): Record<string, string> => ({
+    'x-portal-request': '1',
+    origin: appOrigin(config, app),
+    'sec-fetch-site': 'same-site',
+  });
+
   /** The event API Gateway would send for the route (payload format 2.0). */
   function event(target: Route | string, options: RequestOptions = {}): HttpEvent {
     const found = typeof target === 'string' ? route(target) : target;
     const pathParameters = options.pathParameters;
     const rawPath = found.path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(pathParameters?.[name] ?? ''));
-    const headers =
-      options.headers ??
-      (found.kind === 'fetch' ? { 'x-portal-request': '1', origin: config.siteOrigin, 'sec-fetch-site': 'same-site' } : {});
-    const cookies = [...(options.session === undefined ? [] : [`${SESSION_COOKIE}=${options.session}`]), ...(options.cookies ?? [])];
+    const app = appOf(found, options);
+    const headers = options.headers ?? (found.kind === 'fetch' ? csrfHeaders(app) : {});
+    const sessionCookie = options.session === undefined ? [] : [`${SESSION_COOKIES[options.cookieApp ?? app]}=${options.session}`];
+    const cookies = [...sessionCookie, ...(options.cookies ?? [])];
     requestNumber += 1;
     return {
       routeKey: `${found.method} ${found.path}`,
@@ -385,45 +435,62 @@ export async function createWorld(env: 'msp-dev.json' | 'msp-prod.json' = 'msp-d
     };
   }
 
-  /** The hosts a redirect may name (section 4.1): the site, the two managed-login domains and the receipts bucket. */
-  const redirectHosts: ReadonlySet<string> = new Set([
-    new URL(config.siteOrigin).host,
-    config.customer.loginDomain,
-    config.admin.loginDomain,
-    `${config.receiptsBucket}.s3.${config.region}.amazonaws.com`,
-  ]);
+  /**
+   * The hosts a page sent on by a route of `app` may name (section 4.1): the
+   * app's own host, its pool's managed-login domain and the receipts bucket.
+   * Never the marketing site, and never the other app.
+   */
+  const redirectHosts = (app: SessionRole): ReadonlySet<string> =>
+    new Set([new URL(appOrigin(config, app)).host, config[app].loginDomain, `${config.receiptsBucket}.s3.${config.region}.amazonaws.com`]);
+
+  /** Fails the test unless `location` is an absolute `https:` URL on one of the hosts of `app`. */
+  function checkTarget(location: string, app: SessionRole): void {
+    const url = new URL(location);
+    if (url.protocol !== 'https:' || !redirectHosts(app).has(url.host) || url.username !== '' || url.port !== '') {
+      throw new Error(`A redirect to ${url.origin} is not to the ${app} app, its login domain or the bucket.`);
+    }
+  }
 
   /**
    * Sends a request to the function that serves the route, through its
-   * wrapped handler. Every `Location` it answers must be an absolute
-   * `https:` URL on one of the redirect hosts, or the test fails here.
+   * wrapped handler. Every `Location` it answers, and the `location` a
+   * sign-out answers, must be an absolute `https:` URL on a host of the
+   * route's app (the app the path names, or for sign-out the app of the
+   * request's `Origin`), or the test fails here.
    */
   async function call(target: Route | string, options: RequestOptions = {}): Promise<HttpResponse> {
     const found = typeof target === 'string' ? route(target) : target;
-    const response = await handlers[found.function](event(found, options));
+    const request = event(found, options);
+    const response = await handlers[found.function](request);
     recordSensitive(response);
     const location = response.headers.Location;
     if (location !== undefined) {
-      const url = new URL(location);
-      if (url.protocol !== 'https:' || !redirectHosts.has(url.host) || url.username !== '' || url.port !== '') {
-        throw new Error(`A redirect to ${url.origin} is not to the site, a login domain or the bucket.`);
-      }
+      const app = found.path.startsWith('/api/admin/') || found.path.startsWith('/api/auth/admin/') ? 'admin' : 'customer';
+      checkTarget(location, app);
+    }
+    if (routeKey(found) === 'POST /api/auth/logout' && response.statusCode === 200) {
+      const app = originApp(request.headers?.origin, config);
+      if (app === undefined) throw new Error('A sign-out with no app origin answered 200.');
+      checkTarget((bodyOf(response) as { location: string }).location, app);
     }
     return response;
   }
 
   /**
-   * The request the site's own page would send to the route, aimed at
-   * customer B and its receipt RB: the CSRF headers on a fetch route, the
-   * body each write sends, and a valid upload. A route that answers anything
-   * but 404 to a customer session would therefore change B's data.
+   * The request the page of the route's app (or of `app`) would send to the
+   * route, aimed at customer B and its receipt RB: the CSRF headers on a
+   * fetch route, the body each write sends, and a valid upload. A route that
+   * answers anything but 404 to a customer session would therefore change
+   * B's data.
    */
-  function validRequest(target: Route, session?: string): RequestOptions {
-    const csrf = { 'x-portal-request': '1', origin: config.siteOrigin, 'sec-fetch-site': 'same-site' };
+  function validRequest(target: Route, session?: string, app?: SessionRole): RequestOptions {
+    const from = appOf(target, { ...(app === undefined ? {} : { app }), ...(session === undefined ? {} : { session }) });
+    const csrf = csrfHeaders(from);
     const pathParameters: Record<string, string> = {};
     if (target.path.includes('{customerId}')) pathParameters.customerId = B.profile.customerId;
     if (target.path.includes('{receiptId}')) pathParameters.receiptId = B.receipt.receiptId;
     const base: RequestOptions = {
+      app: from,
       ...(session === undefined ? {} : { session }),
       ...(Object.keys(pathParameters).length === 0 ? {} : { pathParameters }),
     };
@@ -446,20 +513,26 @@ export async function createWorld(env: 'msp-dev.json' | 'msp-prod.json' = 'msp-d
 
   /**
    * A whole sign-in: the login route, managed login (the fake provider) and
-   * the callback with the login cookie.
+   * the callback with the app's login cookie, and any session or other
+   * cookies the browser already holds.
    */
-  async function signInAs(app: 'customer' | 'admin', user: FakeSignIn, options: { session?: string } = {}): Promise<SignInRun> {
+  async function signInAs(
+    app: SessionRole,
+    user: FakeSignIn,
+    options: Pick<RequestOptions, 'session' | 'cookieApp' | 'cookies'> = {},
+  ): Promise<SignInRun> {
     const login = await call(`GET /api/auth/${app}/login`);
     const loginCookie = (login.cookies ?? [])[0] ?? '';
-    const cookieState = loginCookie.slice(`${LOGIN_COOKIE}=`.length, loginCookie.indexOf(';'));
+    const cookieState = loginCookie.slice(`${LOGIN_COOKIES[app]}=`.length, loginCookie.indexOf(';'));
     const { code, state } = provider.authorize(login.headers.Location ?? '', user);
     const response = await call(`GET /api/auth/${app}/callback`, {
       query: new URLSearchParams({ code, state }).toString(),
-      cookies: [`${LOGIN_COOKIE}=${cookieState}`],
       ...options,
+      cookies: [`${LOGIN_COOKIES[app]}=${cookieState}`, ...(options.cookies ?? [])],
     });
-    const set = (response.cookies ?? []).find((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`));
-    const session = set === undefined ? undefined : set.slice(`${SESSION_COOKIE}=`.length, set.indexOf(';'));
+    const set = (response.cookies ?? []).find((cookie) => cookie.startsWith(`${SESSION_COOKIES[app]}=`));
+    const session = set === undefined ? undefined : set.slice(`${SESSION_COOKIES[app]}=`.length, set.indexOf(';'));
+    if (session !== undefined) sessionRoles.set(session, app);
     for (const value of [code, state, cookieState]) sensitiveValues.add(value);
     return { response, code, state, session };
   }
@@ -500,11 +573,9 @@ export async function createWorld(env: 'msp-dev.json' | 'msp-prod.json' = 'msp-d
     event,
     call,
     validRequest,
-    /** The headers the site's page sends on a fetch route, with a `Content-Type` when a body goes with them. */
-    pageHeaders: (contentType?: string): Record<string, string> => ({
-      'x-portal-request': '1',
-      origin: config.siteOrigin,
-      'sec-fetch-site': 'same-site',
+    /** The headers the page of `app` sends on a fetch route, with a `Content-Type` when a body goes with them. */
+    pageHeaders: (app: SessionRole, contentType?: string): Record<string, string> => ({
+      ...csrfHeaders(app),
       ...(contentType === undefined ? {} : { 'content-type': contentType }),
     }),
     signInAs,

@@ -125,7 +125,7 @@ describe('write', () => {
     ['companyName', 'Alder Freight'],
     ['title', 'Brake job'],
     ['body', '{}'],
-    ['cookie', '__Host-Http-session=abc'],
+    ['cookie', '__Host-Http-customer-session=abc'],
     ['token', 'eyJhbGciOi'],
     ['url', 'https://example.com/?X-Amz-Signature=abc'],
     ['_aws', '{}'],

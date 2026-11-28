@@ -3,4 +3,4 @@ import { getConfig } from '../config.ts';
 import { wrapHandler } from '../lib/http.ts';
 import { router } from '../handlers/auth.ts';
 
-export const handler = wrapHandler(router, { siteOrigin: getConfig().siteOrigin });
+export const handler = wrapHandler(router, { origins: getConfig() });

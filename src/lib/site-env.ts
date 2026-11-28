@@ -26,11 +26,22 @@ export interface SiteEnv {
   readonly siteDomain: string;
   /** The API's host name: "api." followed by siteDomain. */
   readonly apiDomain: string;
+  /** The customer app's host name: "portal." followed by siteDomain. */
+  readonly portalDomain: string;
+  /** The admin app's host name: "admin." followed by siteDomain. */
+  readonly adminDomain: string;
+  /** The host of the customer sign-in pages: "auth." followed by portalDomain. */
+  readonly customerLoginDomain: string;
+  /** The host of the admin sign-in pages: "auth." followed by adminDomain. */
+  readonly adminLoginDomain: string;
   /** Host names that redirect to siteDomain: each "www." followed by siteDomain. */
   readonly redirectDomains: readonly string[];
-  /** The Cognito domain prefixes of the customer and the admin login. */
-  readonly customerLoginPrefix: string;
-  readonly adminLoginPrefix: string;
+  /**
+   * The Cognito domain prefixes of the customer and the admin login, both or
+   * neither: a file has them only while its prefix domains exist.
+   */
+  readonly customerLoginPrefix?: string;
+  readonly adminLoginPrefix?: string;
   /** Where the alarms and the budget mail go. */
   readonly alertEmail: string;
   /** The domain the invitations are sent from. */
@@ -60,6 +71,10 @@ const SITE_ENV_FIELDS = [
   'accountId',
   'siteDomain',
   'apiDomain',
+  'portalDomain',
+  'adminDomain',
+  'customerLoginDomain',
+  'adminLoginDomain',
   'redirectDomains',
   'customerLoginPrefix',
   'adminLoginPrefix',
@@ -69,6 +84,9 @@ const SITE_ENV_FIELDS = [
   'searchIndexing',
   'edgeFirewall',
 ] as const satisfies readonly (keyof SiteEnv)[];
+
+/** The two prefix fields, which a file has together or not at all. */
+const PREFIX_FIELDS = ['customerLoginPrefix', 'adminLoginPrefix'] as const satisfies readonly (keyof SiteEnv)[];
 
 const SHARED_ENV_FIELDS = ['region', 'githubOwner', 'githubOwnerId', 'githubRepo', 'githubRepoId'] as const satisfies readonly (keyof SharedEnv)[];
 
@@ -136,17 +154,26 @@ export function checkSiteEnv(name: SiteEnvName, data: unknown): SiteEnv {
   if (!isText(env['accountId']) || !ACCOUNT_ID.test(env['accountId'])) fail('accountId', 'must be 12 digits');
   if (!isText(siteDomain) || !DOMAIN.test(siteDomain)) fail('siteDomain', 'must hold only a to z, 0 to 9, "." and "-"');
   if (env['apiDomain'] !== `api.${String(siteDomain)}`) fail('apiDomain', 'must be "api." followed by siteDomain');
+  if (env['portalDomain'] !== `portal.${String(siteDomain)}`) fail('portalDomain', 'must be "portal." followed by siteDomain');
+  if (env['adminDomain'] !== `admin.${String(siteDomain)}`) fail('adminDomain', 'must be "admin." followed by siteDomain');
+  if (env['customerLoginDomain'] !== `auth.${String(env['portalDomain'])}`) {
+    fail('customerLoginDomain', 'must be "auth." followed by portalDomain');
+  }
+  if (env['adminLoginDomain'] !== `auth.${String(env['adminDomain'])}`) fail('adminLoginDomain', 'must be "auth." followed by adminDomain');
   const redirects = env['redirectDomains'];
   if (!Array.isArray(redirects) || redirects.some((domain) => domain !== `www.${String(siteDomain)}`)) {
     fail('redirectDomains', 'must be a list in which each domain is "www." followed by siteDomain');
   }
-  for (const field of ['customerLoginPrefix', 'adminLoginPrefix'] as const) {
-    const prefix = env[field];
-    if (!isText(prefix) || !PREFIX.test(prefix)) {
-      fail(field, 'must be 1 to 63 of a to z, 0 to 9 and "-", starting and ending with a letter or a digit');
+  if (PREFIX_FIELDS.some((field) => field in env)) {
+    for (const field of PREFIX_FIELDS) {
+      if (!(field in env)) fail(field, 'must be set while the other prefix is: a file has both prefixes or neither');
+      const prefix = env[field];
+      if (!isText(prefix) || !PREFIX.test(prefix)) {
+        fail(field, 'must be 1 to 63 of a to z, 0 to 9 and "-", starting and ending with a letter or a digit');
+      }
     }
+    if (env['adminLoginPrefix'] === env['customerLoginPrefix']) fail('adminLoginPrefix', 'must differ from customerLoginPrefix');
   }
-  if (env['adminLoginPrefix'] === env['customerLoginPrefix']) fail('adminLoginPrefix', 'must differ from customerLoginPrefix');
   if (!isCompanyAddress(env['alertEmail'])) fail('alertEmail', `must be an address ending in ${COMPANY_MAIL}`);
   if (!isText(env['mailDomain']) || !DOMAIN.test(env['mailDomain'])) fail('mailDomain', 'must hold only a to z, 0 to 9, "." and "-"');
   const recipients = env['sesTestRecipients'];

@@ -7,24 +7,35 @@
  * browser started, and only from an ID token of the matching pool and client
  * (oidc.ts). A customer session needs a login linked to an active customer;
  * an administrator session needs an active `ADMIN#` record. Every other
- * callback makes no session: a failed check goes to
- * `https://{SiteDomain}/signed-out/?error=signin`, a user with no access to
- * the pool's `/logout`, which sends the browser on to
- * `https://{SiteDomain}/signed-out/no-access/`.
+ * callback makes no session: a failed check goes to the app's
+ * `/signed-out/?error=signin`, a user with no access to the pool's
+ * `/logout`, which sends the browser on to the app's
+ * `/signed-out/no-access/`.
+ *
+ * Each app has its own cookies (D39): a customer sign-in sets and clears
+ * only `__Host-Http-customer-login` and `__Host-Http-customer-session`, an
+ * administrator sign-in only the admin ones, and every redirect goes to a
+ * page of the app the route belongs to, `https://{PortalDomain}/…` or
+ * `https://{AdminDomain}/…`. Sign-out and `GET /api/me` act for the app
+ * their `Origin` names.
  */
 import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 import { getConfig, type Config, type PoolConfig } from '../config.ts';
 import type { CustomerMeResponse, AdminMeResponse, LogoutResponse, SessionRole } from '../contract.ts';
 import {
-  LOGIN_COOKIE,
-  SESSION_COOKIE,
+  LOGIN_COOKIES,
+  SESSION_COOKIES,
+  apiError,
+  appPage,
   clearLoginCookie,
   clearSessionCookie,
+  errorResponse,
+  header,
   json,
   loginCookie,
+  originApp,
   readCookie,
   redirect,
-  sitePage,
   type Handler,
   type HttpResponse,
 } from '../lib/http.ts';
@@ -48,14 +59,14 @@ export function poolLogout(pool: Pick<PoolConfig, 'loginDomain' | 'clientId'>, l
 export function createAuthRouter(deps: AuthDeps): Handler {
   const { config, store, clock, logger, signIn } = deps;
   const sessionDeps = { store, clock };
-  const signedOut = (query?: Record<string, string>): string => sitePage(config.siteOrigin, '/signed-out/', query);
+  const signedOut = (app: SessionRole, query?: Record<string, string>): string => appPage(config, app, '/signed-out/', query);
 
   /** `GET /api/auth/<app>/login`: a new login state, its cookie, and 302 to the pool's `/oauth2/authorize`. */
   const login = (app: SessionRole): RouteHandler<undefined> => ({
     query: [],
     async handle() {
       const { state, authorizeUrl } = await signIn.startLogin(app);
-      return redirect(302, authorizeUrl, config, [loginCookie(state)]);
+      return redirect(302, authorizeUrl, config, [loginCookie(app, state)]);
     },
   });
 
@@ -82,13 +93,13 @@ export function createAuthRouter(deps: AuthDeps): Handler {
       const { event, query } = request;
       const refuse = (reason: string): HttpResponse => {
         audit(logger, request, 'signin_fail', 'warn', { role: app, errorCode: reason });
-        return redirect(303, signedOut({ error: 'signin' }), config, [clearLoginCookie()]);
+        return redirect(303, signedOut(app, { error: 'signin' }), config, [clearLoginCookie(app)]);
       };
       const result = await signIn.finishLogin(app, {
         code: query.code,
         state: query.state,
         error: query.error,
-        cookieState: readCookie(event, LOGIN_COOKIE),
+        cookieState: readCookie(event, LOGIN_COOKIES[app]),
       });
       if (!result.ok) return refuse(result.reason);
       let identity: SessionIdentity | undefined;
@@ -98,43 +109,53 @@ export function createAuthRouter(deps: AuthDeps): Handler {
       else identity = await adminIdentity(result.sub, result.email);
       if (identity === undefined) {
         audit(logger, request, 'signin_fail', 'warn', { role: app, errorCode: 'no_access' });
-        const noAccess = sitePage(config.siteOrigin, '/signed-out/no-access/');
-        return redirect(303, poolLogout(config[app], noAccess), config, [clearLoginCookie()]);
+        const noAccess = appPage(config, app, '/signed-out/no-access/');
+        return redirect(303, poolLogout(config[app], noAccess), config, [clearLoginCookie(app)]);
       }
       const { cookie } = await startSession(sessionDeps, event, identity);
       audit(logger, request, 'signin_ok', 'info', {
         role: app,
         ...(identity.role === 'customer' ? { customerId: identity.customerId } : { actorSub: identity.sub }),
       });
-      const home = sitePage(config.siteOrigin, app === 'customer' ? '/portal/' : '/admin/');
-      return redirect(303, home, config, [clearLoginCookie(), cookie]);
+      return redirect(303, appPage(config, app, '/'), config, [clearLoginCookie(app), cookie]);
     },
   });
 
   /**
-   * `POST /api/auth/logout`: ends the session, if there is one, and answers
-   * where the page goes next. A session cookie that names no session is
-   * cleared too, so the browser keeps none.
+   * `POST /api/auth/logout`: for the app its `Origin` names, and only that
+   * app, ends the session, if there is one, and answers where the page goes
+   * next: that pool's `/logout`, which returns to the app's `/signed-out/`,
+   * or, without a session, the app's `/signed-out/` itself. The app's session
+   * cookie is cleared whenever the request carries it, also when it names no
+   * session, so the browser keeps none. The other app's session and cookie
+   * are not touched. `wrapHandler` has already refused an `Origin` that names
+   * no app; this router refuses it the same way.
    */
   const logout: RouteHandler<undefined> = {
     query: [],
     async handle(request) {
-      const ended = await endSession(sessionDeps, request.event);
-      const cookies = readCookie(request.event, SESSION_COOKIE) === undefined ? [] : [clearSessionCookie()];
+      const app = originApp(header(request.event, 'origin'), config);
+      if (app === undefined) return errorResponse(apiError('bad_request'));
+      const ended = await endSession(sessionDeps, request.event, app);
+      const cookies = readCookie(request.event, SESSION_COOKIES[app]) === undefined ? [] : [clearSessionCookie(app)];
       if (ended === undefined) {
-        const body: LogoutResponse = { location: signedOut() };
+        const body: LogoutResponse = { location: signedOut(app) };
         return json(200, body, cookies);
       }
       audit(logger, request, 'signout', 'info', {
         role: ended.role,
         ...(ended.role === 'customer' ? { customerId: ended.customerId } : { actorSub: ended.sub }),
       });
-      const body: LogoutResponse = { location: poolLogout(config[ended.role], signedOut()) };
+      const body: LogoutResponse = { location: poolLogout(config[app], signedOut(app)) };
       return json(200, body, cookies);
     },
   };
 
-  /** `GET /api/me`: who the session is, for the session line of the pages. */
+  /**
+   * `GET /api/me`: who the session is, for the session line of the pages.
+   * The session is the one of the app the `Origin` names, so the portal only
+   * ever gets the customer form and the admin app the admin form.
+   */
   const me: RouteHandler<ValidSession> = {
     query: [],
     async handle({ session }) {

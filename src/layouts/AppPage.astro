@@ -1,0 +1,183 @@
+---
+/**
+ * The application shell of every page of the two apps, the customer app and
+ * the admin app (section 6.2 and decision D40 of the portal specification).
+ * It shares with Page.astro only the html element, the head pattern and the
+ * skip link; it has none of the marketing site's header, menu, call button or
+ * footer, and no description, canonical link or structured data. It adds the
+ * robots noindex meta (the pages stay out of search results, and robots.txt
+ * still lets crawlers read the meta:
+ * https://developers.google.com/search/docs/crawling-indexing/block-indexing)
+ * and app.css after site.css.
+ *
+ * The body holds, in order:
+ * - the skip link to #main;
+ * - the app's bar below 40rem, a header (the banner landmark) with the
+ *   "Menu" button #menu-open at its start and the shop's name, as a top app
+ *   bar holds its navigation button and the app's name
+ *   (https://m3.material.io/components/top-app-bar/guidelines); at 40rem and
+ *   wider, and without JavaScript, it is not shown, and the shop's name heads
+ *   the sidebar instead. It is the app's own bar, not the marketing site's
+ *   header: no menu of the site, no call button;
+ * - the drawer, a modal dialog with the "Close menu" button #menu-close;
+ *   src/scripts/app-shell.ts moves the sidebar into the drawer while it is
+ *   open, so the page has one sidebar and one navigation landmark. "Menu"
+ *   and "Close menu" wear the look of the site's menu button (.menu-button
+ *   of site.css, the Menu button of DESIGN.md), as the app's own controls:
+ *   the site's header, menu and call button are never on an app page;
+ * - the sidebar nav#app-nav, labelled "{ShopName} customer app" or
+ *   "{ShopName} admin app" (WAI-ARIA APG, landmark regions:
+ *   https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions/): the shop's
+ *   name as a link to the app's root; the app's entries; and, on a signed-in
+ *   page, the session line #session with #session-name, then "Sign out",
+ *   #sign-out, the last entry, both hidden until src/scripts/api.ts has the
+ *   answer of /api/me;
+ * - main#main with data-api-origin, the API's origin of the build's
+ *   environment (src/lib/build-env.ts), which the page scripts read; no
+ *   script writes a host name itself. The page's content sits in one white
+ *   band with one wrap.
+ *
+ * The customer app's entries are "Receipts" and the help entry "Call
+ * {ShopPhone}", in the same place on every page of the app (WCAG 3.2.6,
+ * https://www.w3.org/WAI/WCAG22/Understanding/consistent-help.html); the
+ * admin app's entry is "Customers". Both are at the app's root, so the shop's
+ * name shares the current-page mark with the current entry. A page under an
+ * entry, such as one customer, marks the entry as the current section with
+ * aria-current="true", as the GOV.UK service navigation marks the section a
+ * page belongs to (https://design-system.service.gov.uk/components/service-navigation/).
+ * A page that is not signed in, a signed-out page or a missing page, shows
+ * the shop's name and the help entry only, with no Sign out.
+ *
+ * Each entry's aria-label is its text, so it keeps its name in the rail
+ * below 64rem, where only its icon shows and its text is a tooltip.
+ *
+ * The script prop names the page's entry module in src/scripts/entry/; Astro
+ * renders a script tag where it is declared, so a page gets only its own
+ * module (https://docs.astro.build/en/guides/upgrade-to/v5/), after the
+ * shell's own.
+ */
+import '../styles/site.css';
+import '../styles/app.css';
+import archivo from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
+import Icon from '../components/Icon.astro';
+import { business } from '../data/business';
+import { env } from '../lib/build-env';
+import { telHref } from '../lib/links';
+import { originsOf } from '../lib/origins';
+import { noJsScript } from '../scripts/no-js.mjs';
+
+interface Shared {
+  title: string;
+  /** Whether the page is a signed-in page, whose sidebar ends with the session line and "Sign out". */
+  signedIn?: boolean;
+  /** True on a page under the current entry that is not the entry's own page (one customer, section 6.6). */
+  currentSection?: boolean;
+  /** The page's entry module in src/scripts/entry/; none on a page that has no script. */
+  script?: 'portal' | 'admin' | 'admin-customer' | 'signed-out';
+  /** The ID of the page's h1, which names its band. */
+  headingId?: string;
+}
+
+type Props =
+  | (Shared & {
+      app: 'portal';
+      /** The entry that is the current page or section; none on a page that is not signed in. */
+      current?: 'receipts';
+    })
+  | (Shared & {
+      app: 'admin';
+      /** The entry that is the current page or section; none on a page that is not signed in. */
+      current?: 'customers';
+    });
+
+const { app, current, title, signedIn = false, currentSection = false, script, headingId = 'page-title' } = Astro.props;
+const { apiOrigin } = originsOf(env);
+
+interface Entry {
+  readonly id: 'receipts' | 'customers' | 'help';
+  readonly text: string;
+  readonly href: string;
+  readonly icon: 'receipt' | 'users' | 'phone';
+}
+
+const help: Entry = { id: 'help', text: `Call ${business.phone.display}`, href: telHref(business.phone.e164), icon: 'phone' };
+const home: Entry =
+  app === 'portal'
+    ? { id: 'receipts', text: 'Receipts', href: '/', icon: 'receipt' }
+    : { id: 'customers', text: 'Customers', href: '/', icon: 'users' };
+const entries: Entry[] = [...(signedIn ? [home] : []), ...(app === 'portal' ? [help] : [])];
+const markOf = (id: Entry['id']): 'page' | 'true' | undefined => {
+  if (id !== current) return undefined;
+  return currentSection ? 'true' : 'page';
+};
+const brandCurrent = current !== undefined && !currentSection ? 'page' : undefined;
+const navLabel = `${business.name} ${app === 'portal' ? 'customer' : 'admin'} app`;
+---
+<!DOCTYPE html>
+<html lang="en-US" class="no-js">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
+    <script is:inline set:html={noJsScript} />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="app-bar" data-band="dark">
+      <button id="menu-open" class="menu-button" type="button" aria-haspopup="dialog" aria-controls="app-drawer">
+        <Icon name="menu" /><span class="app-menu-label">Menu</span>
+      </button>
+      <p class="app-bar-name">{business.name}</p>
+    </header>
+    <dialog id="app-drawer" class="app-drawer" aria-label="Menu" data-band="dark">
+      <div class="app-drawer-bar">
+        <button id="menu-close" class="menu-button" type="button">
+          <Icon name="close" /><span>Close menu</span>
+        </button>
+      </div>
+    </dialog>
+    <nav id="app-nav" class="app-nav" aria-label={navLabel} data-band="dark">
+      <a class="app-nav-link app-brand" href="/" aria-label={business.name} aria-current={brandCurrent}>
+        <img class="app-brand-mark" src="/favicon.svg" alt="" width="32" height="32" />
+        <span class="app-nav-text">{business.name}</span>
+      </a>
+      {entries.length > 0 && (
+        <ul class="app-nav-list" role="list">
+          {entries.map((entry) => (
+            <li>
+              <a class:list={['app-nav-link', { tel: entry.id === 'help' }]} href={entry.href} aria-label={entry.text} aria-current={markOf(entry.id)}>
+                <Icon name={entry.icon} /><span class="app-nav-text">{entry.text}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {signedIn && (
+        <Fragment>
+          <div id="session" class="app-session" hidden><p id="session-name"></p></div>
+          <button id="sign-out" class="app-nav-link app-sign-out" type="button" aria-label="Sign out" hidden>
+            <Icon name="log-out" /><span class="app-nav-text">Sign out</span>
+          </button>
+        </Fragment>
+      )}
+    </nav>
+    <main id="main" class="app-main" data-api-origin={apiOrigin}>
+      <section class="band" data-band="light" aria-labelledby={headingId}>
+        <div class="wrap">
+          <slot />
+        </div>
+      </section>
+    </main>
+    <script>
+      import '../scripts/entry/app-shell';
+    </script>
+    {script === 'portal' && <script>import '../scripts/entry/portal';</script>}
+    {script === 'admin' && <script>import '../scripts/entry/admin';</script>}
+    {script === 'admin-customer' && <script>import '../scripts/entry/admin-customer';</script>}
+    {script === 'signed-out' && <script>import '../scripts/entry/signed-out';</script>}
+  </body>
+</html>

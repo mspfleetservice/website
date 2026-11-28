@@ -1,6 +1,6 @@
 /**
- * /admin/customer/?id={customerId}, one customer (section 6.6 of the portal
- * specification): the details and the login status sentence, the login
+ * https://{AdminDomain}/customer/?id={customerId}, one customer (section 6.6
+ * of the portal specification): the details and the login status sentence, the login
  * actions, the upload form and the receipts list with "Open" and "Delete".
  * After each change the page reloads the customer without a loading notice,
  * so the success notice stays. A visitor without an administrator session is
@@ -88,7 +88,8 @@ export async function initAdminCustomer(doc: Document, win: PageWindow, fetchImp
   const { api, notice } = page;
   const query = new URLSearchParams(win.location.search);
   const customerId = query.get('id') ?? '';
-  // The admin file route sends the administrator back here with &error=file when the receipt is gone.
+  // The admin file route sends the administrator back to this page,
+  // /customer/?id={customerId}&error=file, when the receipt is gone (section 4.4).
   const fileFailed = query.get('error') === 'file';
 
   const heading = doc.querySelector<HTMLElement>('#main h1');

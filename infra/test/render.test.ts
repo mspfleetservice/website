@@ -113,8 +113,7 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
       theirs.apiDomain,
       theirs.alertEmail,
       theirs.mailDomain,
-      theirs.customerLoginPrefix,
-      theirs.adminLoginPrefix,
+      ...[theirs.customerLoginPrefix, theirs.adminLoginPrefix].filter((prefix) => prefix !== undefined),
       ...theirs.redirectDomains,
       ...theirs.sesTestRecipients,
     ];
@@ -179,6 +178,21 @@ describe('render errors', () => {
       'msp-dev: app.yaml line 2: the token @@NO_SUCH_KEY@@ has no value',
     );
     expect(existsSync(outDir)).toBe(false);
+  });
+
+  it('gives an environment without the login prefixes no prefix and no login domain, and fails on their tokens', async () => {
+    const { outDir, ...options } = await fixture(
+      { app: 'Resources:\n  Domain: @@CUSTOMER_LOGIN_PREFIX@@\n' },
+      { customerLoginPrefix: undefined, adminLoginPrefix: undefined },
+    );
+    await expect(render(outDir, options)).rejects.toThrow(
+      'msp-prod: app.yaml line 2: the token @@CUSTOMER_LOGIN_PREFIX@@ has no value',
+    );
+    expect(existsSync(outDir)).toBe(false);
+    const values = tokenValues(readSiteEnv('msp-prod', options.envDir), shared);
+    for (const key of ['CUSTOMER_LOGIN_PREFIX', 'ADMIN_LOGIN_PREFIX', 'CUSTOMER_LOGIN_DOMAIN', 'ADMIN_LOGIN_DOMAIN']) {
+      expect(values[key], key).toBeUndefined();
+    }
   });
 
   it('fails on an "@@" left in the output, naming the line', async () => {

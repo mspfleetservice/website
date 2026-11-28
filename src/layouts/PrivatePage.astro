@@ -9,8 +9,8 @@
  * and portal.css after site.css. It has no description, canonical link or
  * structured data.
  *
- * main carries data-api-origin, the API's origin from the site option
- * (src/lib/origins.ts), which the page scripts read; no script writes a host
+ * main carries data-api-origin, the API's origin of the build's environment
+ * (src/lib/build-env.ts), which the page scripts read; no script writes a host
  * name itself. The page's content sits in one white band with one wrap. On a
  * signed-in page the session line comes first in it, hidden until /api/me
  * answers. The script prop names the page's entry module in
@@ -23,6 +23,7 @@ import archivo from '@fontsource-variable/archivo/files/archivo-latin-wdth-norma
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
 import MenuScript from '../components/MenuScript.astro';
+import { env } from '../lib/build-env';
 import { originsOf } from '../lib/origins';
 import { noJsScript } from '../scripts/no-js.mjs';
 
@@ -36,7 +37,7 @@ interface Props {
   headingId?: string;
 }
 const { title, script, signedIn = false, headingId = 'page-title' } = Astro.props;
-const { apiOrigin } = originsOf(Astro.site);
+const { apiOrigin } = originsOf(env);
 ---
 <!DOCTYPE html>
 <html lang="en-US" class="no-js">

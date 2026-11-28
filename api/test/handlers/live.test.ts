@@ -16,8 +16,9 @@ import { bodyOf, errorCodeOf, route } from './harness.ts';
 const environment = {
   TABLE_NAME: 'site-data',
   RECEIPTS_BUCKET: 'site-receipts-000000000000',
-  SITE_ORIGIN: 'https://site.example.com',
-  API_ORIGIN: 'https://api.site.example.com',
+  PORTAL_ORIGIN: 'https://portal.example.com',
+  ADMIN_ORIGIN: 'https://admin.example.com',
+  API_ORIGIN: 'https://api.example.com',
   CUSTOMER_POOL_ID: 'us-east-1_SampleCust',
   CUSTOMER_CLIENT_ID: '1example23456789customer',
   CUSTOMER_LOGIN_DOMAIN: 'sample-customers.auth.us-east-1.amazoncognito.com',
@@ -40,30 +41,41 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-function eventFor(target: Route): HttpEvent {
+/** The request for a route, from a page of the app at `origin` when one is given. */
+function eventFor(target: Route, origin?: string): HttpEvent {
   return {
     routeKey: routeKey(target),
     rawPath: target.path,
     rawQueryString: '',
-    headers: {},
+    headers: origin === undefined ? {} : { origin },
     requestContext: { requestId: 'req-live', http: { method: target.method, path: target.path, sourceIp: '203.0.113.24' } },
     isBase64Encoded: false,
   };
 }
 
 describe('the exported routers', () => {
-  it('auth: a sign-out without a cookie answers the signed-out page of the configured site, twice', async () => {
+  it('auth: a sign-out without a cookie answers the signed-out page of the configured app that asked, twice', async () => {
     for (let round = 0; round < 2; round += 1) {
-      const response = await authRouter(eventFor(route('POST /api/auth/logout')));
-      expect(response.statusCode).toBe(200);
-      expect(bodyOf(response)).toEqual({ location: 'https://site.example.com/signed-out/' });
+      const portal = await authRouter(eventFor(route('POST /api/auth/logout'), 'https://portal.example.com'));
+      expect(portal.statusCode).toBe(200);
+      expect(bodyOf(portal)).toEqual({ location: 'https://portal.example.com/signed-out/' });
+      const admin = await authRouter(eventFor(route('POST /api/auth/logout'), 'https://admin.example.com'));
+      expect(bodyOf(admin)).toEqual({ location: 'https://admin.example.com/signed-out/' });
+    }
+  });
+
+  it('auth: a sign-out whose Origin names no configured app is 400', async () => {
+    for (const origin of [undefined, 'https://example.com']) {
+      const response = await authRouter(eventFor(route('POST /api/auth/logout'), origin));
+      expect(response.statusCode).toBe(400);
+      expect(errorCodeOf(response)).toBe('bad_request');
     }
   });
 
   it('customer: the receipts without a session are 401, and the file link goes to the configured portal', async () => {
     expect((await customerRouter(eventFor(route('GET /api/receipts')))).statusCode).toBe(401);
     const file = await customerRouter(eventFor(route('GET /api/receipts/{receiptId}/file')));
-    expect(file.headers.Location).toBe('https://site.example.com/portal/');
+    expect(file.headers.Location).toBe('https://portal.example.com/');
   });
 
   it('admin: the customer list without a session is 401, and a customer route is 404', async () => {
@@ -71,5 +83,7 @@ describe('the exported routers', () => {
     expect(response.statusCode).toBe(401);
     expect(errorCodeOf(response)).toBe('signed_out');
     expect((await adminRouter(eventFor(route('GET /api/receipts')))).statusCode).toBe(404);
+    const file = await adminRouter(eventFor(route('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file')));
+    expect(file.headers.Location).toBe('https://admin.example.com/');
   });
 });

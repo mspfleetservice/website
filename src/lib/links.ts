@@ -1,8 +1,11 @@
 /**
- * The three contact links and the one site link. Each contact link does its
- * job in one tap: the phone number calls, the address opens directions, the
- * email opens a message. The site link leads to a page of this site.
+ * The three contact links, the site link and the customer app's link. Each
+ * contact link does its job in one tap: the phone number calls, the address
+ * opens directions, the email opens a message. The site link leads to a page
+ * of this site; the customer app's link leads to its own host.
  */
+import { originsOf } from './origins.ts';
+import type { SiteEnv } from './site-env.ts';
 
 /** E.164: a plus sign, then up to 15 digits with no leading zero. */
 const E164 = /^\+[1-9]\d{1,14}$/;
@@ -61,4 +64,13 @@ export function sitePathHref(path: string): string {
     throw new Error(`Not a site path: ${path}`);
   }
   return path;
+}
+
+/**
+ * The customer app's home in env, https://{PortalDomain}/ (section 6.9 of the
+ * portal specification): the site's "Customer login" link. It is on another
+ * host than the site, so it is not a site path.
+ */
+export function portalHref(env: SiteEnv): string {
+  return `${originsOf(env).portalOrigin}/`;
 }

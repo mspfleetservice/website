@@ -1,9 +1,10 @@
 /**
- * /portal/, the customer's receipts (section 6.4 of the portal specification).
- * The page loads the session and the receipts together, shows the session
- * line and one row per receipt, newest first as the API sorts them, each with
- * an "Open" link and a "Download" link to the file route. A visitor without a
- * customer session is sent to the customer sign-in.
+ * The customer app's root, https://{PortalDomain}/, the customer's receipts
+ * (section 6.4 of the portal specification). The page loads the session and
+ * the receipts together, shows the session line in the sidebar and one row
+ * per receipt, newest first as the API sorts them, each with an "Open" link
+ * and a "Download" link to the file route. A visitor without a customer
+ * session is sent to the customer sign-in.
  *
  * initPortal does it all for one document and its window;
  * src/scripts/entry/portal.ts calls it for the page, and the tests call it
@@ -28,7 +29,8 @@ export async function initPortal(doc: Document, win: PageWindow, fetchImpl: Fetc
   const empty = byId(doc, 'receipts-empty');
   const list = byId(doc, 'receipts-list');
   const retry = byId<HTMLButtonElement>(doc, 'retry');
-  // /api/receipts/{id}/file sends the customer back here with ?error=file when the receipt is gone.
+  // /api/receipts/{id}/file sends the customer back to this page, the app's root,
+  // with ?error=file when the receipt is gone (section 4.4).
   const fileFailed = new URLSearchParams(win.location.search).get('error') === 'file';
 
   const row = (receipt: Receipt): HTMLLIElement => {

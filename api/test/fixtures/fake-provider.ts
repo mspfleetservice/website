@@ -20,21 +20,29 @@ import type { SessionRole } from '../../src/contract.ts';
 const readJson = (path: string): Record<string, unknown> =>
   JSON.parse(readFileSync(new URL(`../../../infra/env/${path}`, import.meta.url), 'utf8')) as Record<string, unknown>;
 
-/** The configuration of a deployment, built from the environment files as the template sets the variables. */
+/**
+ * The configuration of a deployment, built from the environment files as the
+ * template sets the variables (section 8.1): the two app origins, and the
+ * login hosts, which are the prefix domains while the file still names their
+ * prefixes and the custom login domains once it does not.
+ */
 export function testConfig(file: 'msp-dev.json' | 'msp-prod.json' = 'msp-dev.json'): Config {
   const region = readJson('shared.json').region as string;
   const env = readJson(file);
+  const loginHost = (prefix: unknown, custom: unknown): string =>
+    typeof prefix === 'string' ? `${prefix}.auth.${region}.amazoncognito.com` : (custom as string);
   const variables: Record<ConfigVariable, string> = {
     TABLE_NAME: 'site-data',
     RECEIPTS_BUCKET: `site-receipts-${env.accountId as string}`,
-    SITE_ORIGIN: `https://${env.siteDomain as string}`,
+    PORTAL_ORIGIN: `https://${env.portalDomain as string}`,
+    ADMIN_ORIGIN: `https://${env.adminDomain as string}`,
     API_ORIGIN: `https://${env.apiDomain as string}`,
     CUSTOMER_POOL_ID: `${region}_CustPool1`,
     CUSTOMER_CLIENT_ID: '1example23456789customer',
-    CUSTOMER_LOGIN_DOMAIN: `${env.customerLoginPrefix as string}.auth.${region}.amazoncognito.com`,
+    CUSTOMER_LOGIN_DOMAIN: loginHost(env.customerLoginPrefix, env.customerLoginDomain),
     ADMIN_POOL_ID: `${region}_StaffPool2`,
     ADMIN_CLIENT_ID: '1example23456789staff',
-    ADMIN_LOGIN_DOMAIN: `${env.adminLoginPrefix as string}.auth.${region}.amazoncognito.com`,
+    ADMIN_LOGIN_DOMAIN: loginHost(env.adminLoginPrefix, env.adminLoginDomain),
     AWS_REGION: region,
   };
   return readConfig(variables);

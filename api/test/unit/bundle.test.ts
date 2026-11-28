@@ -147,8 +147,9 @@ describe('what each function holds and must not hold', () => {
 const configuration = {
   TABLE_NAME: 'site-data',
   RECEIPTS_BUCKET: 'site-receipts-000000000000',
-  SITE_ORIGIN: 'https://site.example.com',
-  API_ORIGIN: 'https://api.site.example.com',
+  PORTAL_ORIGIN: 'https://portal.example.com',
+  ADMIN_ORIGIN: 'https://admin.example.com',
+  API_ORIGIN: 'https://api.example.com',
   CUSTOMER_POOL_ID: 'us-east-1_SampleCust',
   CUSTOMER_CLIENT_ID: '1example23456789customer',
   CUSTOMER_LOGIN_DOMAIN: 'sample-customers.auth.us-east-1.amazoncognito.com',
@@ -158,25 +159,35 @@ const configuration = {
   AWS_REGION: 'us-east-1',
 };
 
-/** The requests each bundle answers in its own process: [routeKey, path, with the page's CSRF headers]. */
-const requests: Record<FunctionName, [string, string, boolean][]> = {
+/**
+ * Where a request comes from: a page of the portal or of the admin app, with that app's CSRF headers, the marketing
+ * site with the same headers, or nowhere, with none of them.
+ */
+type Sender = 'portal' | 'admin' | 'site' | null;
+
+/** The requests each bundle answers in its own process: [routeKey, path, sender]. */
+const requests: Record<FunctionName, [string, string, Sender][]> = {
   auth: [
-    ['POST /api/auth/logout', '/api/auth/logout', true],
-    ['GET /api/me', '/api/me', true],
-    ['GET /api/receipts', '/api/receipts', true],
-    ['POST /api/auth/logout', '/api/auth/logout', false],
+    ['POST /api/auth/logout', '/api/auth/logout', 'portal'],
+    ['GET /api/me', '/api/me', 'portal'],
+    ['GET /api/receipts', '/api/receipts', 'portal'],
+    ['POST /api/auth/logout', '/api/auth/logout', null],
+    ['POST /api/auth/logout', '/api/auth/logout', 'site'],
+    ['POST /api/auth/logout', '/api/auth/logout', 'admin'],
   ],
   customer: [
-    ['GET /api/receipts', '/api/receipts', true],
-    ['GET /api/receipts/{receiptId}/file', '/api/receipts/x/file', false],
-    ['GET /api/me', '/api/me', true],
-    ['GET /api/receipts', '/api/receipts', false],
+    ['GET /api/receipts', '/api/receipts', 'portal'],
+    ['GET /api/receipts/{receiptId}/file', '/api/receipts/x/file', null],
+    ['GET /api/me', '/api/me', 'portal'],
+    ['GET /api/receipts', '/api/receipts', null],
+    ['GET /api/receipts', '/api/receipts', 'admin'],
   ],
   admin: [
-    ['GET /api/admin/customers', '/api/admin/customers', true],
-    ['GET /api/admin/customers/{customerId}/receipts/{receiptId}/file', '/api/admin/customers/x/receipts/y/file', false],
-    ['GET /api/receipts', '/api/receipts', true],
-    ['POST /api/admin/customers', '/api/admin/customers', false],
+    ['GET /api/admin/customers', '/api/admin/customers', 'admin'],
+    ['GET /api/admin/customers/{customerId}/receipts/{receiptId}/file', '/api/admin/customers/x/receipts/y/file', null],
+    ['GET /api/receipts', '/api/receipts', 'portal'],
+    ['POST /api/admin/customers', '/api/admin/customers', null],
+    ['GET /api/admin/customers', '/api/admin/customers', 'portal'],
   ],
 };
 
@@ -185,9 +196,10 @@ const script = `
 const { handler } = await import(process.argv[1]);
 const requests = JSON.parse(process.argv[2]);
 const answers = [];
-for (const [routeKey, path, csrf] of requests) {
+const origins = { portal: process.env.PORTAL_ORIGIN, admin: process.env.ADMIN_ORIGIN, site: 'https://example.com' };
+for (const [routeKey, path, sender] of requests) {
   const [method] = routeKey.split(' ');
-  const headers = csrf ? { 'x-portal-request': '1', origin: process.env.SITE_ORIGIN, 'sec-fetch-site': 'same-site' } : {};
+  const headers = sender === null ? {} : { 'x-portal-request': '1', origin: origins[sender], 'sec-fetch-site': 'same-site' };
   const response = await handler({
     routeKey, rawPath: path, rawQueryString: '', headers,
     requestContext: { requestId: 'bundle-test', http: { method, path, sourceIp: '203.0.113.24' } },
@@ -205,7 +217,7 @@ type Answer = { status: number; location: string | null; body: string | null; hs
  * headers on every answer, and one `request` JSON line per answer on standard output, the function's log, with its status.
  */
 function expectWrapped(child: { stdout: string }, answers: Answer[]): void {
-  expect(answers.every((answer) => answer.hsts === 'max-age=31536000')).toBe(true);
+  expect(answers.every((answer) => answer.hsts === 'max-age=31536000; includeSubDomains')).toBe(true);
   const lines = child.stdout.trim().split('\n').map((each) => JSON.parse(each) as Record<string, unknown>);
   expect(lines.map((each) => [each.event, each.status])).toEqual(answers.map((answer) => ['request', answer.status]));
 }
@@ -237,46 +249,52 @@ function runBundle(name: FunctionName, env: Record<string, string> = configurati
 }
 
 describe('each bundle, started as Lambda starts it', () => {
-  it('auth: sign-out without a session answers the signed-out page; another function’s route is 404; a fetch without the CSRF headers is 400', () => {
+  it('auth: sign-out without a session answers the signed-out page of the app that asked; another function’s route is 404; a fetch without the CSRF headers or from the marketing site is 400', () => {
     const { child, answers } = runBundle('auth');
     expect(child.status, child.stderr).toBe(0);
-    expect(answers?.map((answer) => answer.status)).toEqual([200, 401, 404, 400]);
-    expect(JSON.parse(answers![0]!.body!)).toEqual({ location: 'https://site.example.com/signed-out/' });
+    expect(answers?.map((answer) => answer.status)).toEqual([200, 401, 404, 400, 400, 200]);
+    expect(JSON.parse(answers![0]!.body!)).toEqual({ location: 'https://portal.example.com/signed-out/' });
+    expect(JSON.parse(answers![5]!.body!)).toEqual({ location: 'https://admin.example.com/signed-out/' });
     expect(errorCodeOf(answers![3]!)).toBe('bad_request');
+    expect(errorCodeOf(answers![4]!)).toBe('bad_request');
     expectWrapped(child, answers!);
   });
 
-  it('customer: the receipts without a session are 401, the file link goes to the portal, /api/me is 404, and a fetch without the CSRF headers is 400', () => {
+  it('customer: the receipts without a session are 401, the file link goes to the portal, /api/me is 404, and a fetch without the CSRF headers or from the admin app is 400', () => {
     const { child, answers } = runBundle('customer');
     expect(child.status, child.stderr).toBe(0);
     expect(answers?.map((answer) => [answer.status, answer.location])).toEqual([
       [401, null],
-      [303, 'https://site.example.com/portal/'],
+      [303, 'https://portal.example.com/'],
       [404, null],
+      [400, null],
       [400, null],
     ]);
     expect(errorCodeOf(answers![3]!)).toBe('bad_request');
+    expect(errorCodeOf(answers![4]!)).toBe('bad_request');
     expectWrapped(child, answers!);
   });
 
-  it('admin: the customer list without a session is 401, the file link goes to the staff page, a customer route is 404, and a write without the CSRF headers is 400', () => {
+  it('admin: the customer list without a session is 401, the file link goes to the admin app, a customer route is 404, and a write without the CSRF headers or a read from the portal is 400', () => {
     const { child, answers } = runBundle('admin');
     expect(child.status, child.stderr).toBe(0);
     expect(answers?.map((answer) => [answer.status, answer.location])).toEqual([
       [401, null],
-      [303, 'https://site.example.com/admin/'],
+      [303, 'https://admin.example.com/'],
       [404, null],
+      [400, null],
       [400, null],
     ]);
     expect(errorCodeOf(answers![3]!)).toBe('bad_request');
+    expect(errorCodeOf(answers![4]!)).toBe('bad_request');
     expectWrapped(child, answers!);
   });
 
   it('a bundle started without its configuration fails at once, naming the missing variable', () => {
-    const { SITE_ORIGIN: _siteOrigin, ...missing } = configuration;
+    const { PORTAL_ORIGIN: _portalOrigin, ...missing } = configuration;
     const { child, answers } = runBundle('customer', missing);
     expect(child.status).not.toBe(0);
     expect(answers).toBeUndefined();
-    expect(child.stderr).toContain('SITE_ORIGIN');
+    expect(child.stderr).toContain('PORTAL_ORIGIN');
   });
 });

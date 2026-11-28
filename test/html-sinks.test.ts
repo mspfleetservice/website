@@ -52,7 +52,7 @@ describe('HTML sinks', () => {
   });
 
   it('scans every file under src/, the browser scripts among them', () => {
-    for (const path of ['api.ts', 'portal.ts', 'admin.ts', 'admin-customer.ts', 'signed-out.ts', 'menu.ts']) {
+    for (const path of ['api.ts', 'portal.ts', 'admin.ts', 'admin-customer.ts', 'signed-out.ts', 'menu.ts', 'app-shell.ts']) {
       expect(sourceFiles).toContain(join('src', 'scripts', path));
     }
     expect(sourceFiles).toContain(join('src', 'lib', 'format.ts'));

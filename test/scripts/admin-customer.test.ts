@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-/** @vitest-environment-options { "url": "https://shop.example/admin/customer/" } */
+/** @vitest-environment-options { "url": "https://admin.shop.example/customer/" } */
 /**
- * src/scripts/admin-customer.ts under happy-dom, on a page with the element
- * hooks of section 6.2, with a fake fetch and a fake location: every state
+ * src/scripts/admin-customer.ts under happy-dom, on the admin app's customer
+ * page in the app shell, with the element hooks of section 6.2, a fake fetch
+ * and a fake location: every state
  * and text of section 6.6, the login actions and their dialog, the upload
  * form's own checks and the API's answers, Delete, where focus goes after
  * each, and that every request carries the credentials, the CSRF header and
@@ -25,14 +26,31 @@ const field = (id: string, label: string, type: string, hint = ''): string => `
     <input id="${id}" type="${type}"${hint ? ` aria-describedby="${id}-hint"` : ''}>
   </div>`;
 
+/** An icon as Icon.astro writes it: hidden from assistive technology. */
+const ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6"></path></svg>';
+
+/**
+ * The admin app's sidebar (section 6.2): the shop's name, Customers as the
+ * current section with no aria-current (section 6.6), then the session line
+ * and Sign out.
+ */
 const PAGE = `
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <button id="menu-open" type="button">Menu</button>
+  <nav id="app-nav" aria-label="Juniper Repair admin app">
+    <button id="menu-close" type="button">Close menu</button>
+    <a href="/">Juniper Repair</a>
+    <ul><li><a href="/" class="current-section">${ICON}<span class="app-nav-text">Customers</span></a></li></ul>
+    <div id="session" hidden><p id="session-name"></p></div>
+    <button id="sign-out" type="button" hidden>${ICON}<span class="app-nav-text">Sign out</span></button>
+  </nav>
   <main id="main" data-api-origin="${ORIGIN}">
-    <div id="session" hidden><p id="session-name"></p><button id="sign-out" type="button" class="button button-outline-dark">Sign out</button></div>
     <section class="band"><div class="wrap">
       <h1 class="section-title">Customer</h1>
+      <p id="no-js">This page needs JavaScript. Turn it on, then reload the page.</p>
       <div id="status" role="status"></div>
       <div id="alert" role="alert"></div>
-      <a id="back" class="text-link" href="/admin/" hidden>Back to customers</a>
+      <a id="back" class="text-link" href="/" hidden>Back to customers</a>
       <div id="customer" hidden>
         <dl>
           <dt>Company</dt><dd id="c-company"></dd>
@@ -193,6 +211,17 @@ describe('not found, or a bad ID', () => {
     expect(text('alert')).toBe('This customer was not found.');
     expect($('back').hidden).toBe(false);
   });
+
+  it("leads back to the customer list at the app's root, and leaves the sidebar as the page has it", async () => {
+    await start('?id=x');
+    const back = $<HTMLAnchorElement>('back');
+    expect([back.getAttribute('href'), back.href, back.textContent]).toEqual(['/', 'https://admin.shop.example/', 'Back to customers']);
+    const links = [...$('app-nav').querySelectorAll('a')];
+    expect(links.map((link) => [link.getAttribute('href'), link.textContent, link.hasAttribute('aria-current')])).toEqual([
+      ['/', 'Juniper Repair', false],
+      ['/', 'Customers', false],
+    ]);
+  });
 });
 
 describe('error loading', () => {
@@ -250,6 +279,7 @@ describe('loaded', () => {
     expect($('customer').hidden).toBe(false);
     expect($('back').hidden).toBe(true);
     expect(text('session-name')).toBe('Signed in as staff@shop.example');
+    expect([$('session').hidden, $('sign-out').hidden]).toEqual([false, false]);
     expect(text('status')).toBe('');
     expect(text('alert')).toBe('');
 

@@ -1,21 +1,27 @@
 /**
- * The API client of the private pages, and the page parts that every
- * signed-in page shares (section 6 of the portal specification).
+ * The API client of the two apps' pages, the customer app on its own host
+ * and the admin app on its own, and the page parts that every signed-in page
+ * shares (section 6 of the portal specification).
  *
  * Every request goes to the origin in the page's <main data-api-origin="…">,
- * which PrivatePage.astro writes, with credentials: 'include' and the header
- * X-Portal-Request: 1 (section 4.1). A JSON body carries
- * Content-Type: application/json and an upload carries application/pdf; the
- * API's CORS rule allows exactly those two request headers (section 8.4).
- * The responses are read with the types of api/src/contract.ts, the types the
- * handlers build them with.
+ * which AppPage.astro writes, with credentials: 'include' and the header
+ * X-Portal-Request: 1 (section 4.1). The scripts never write a host name
+ * themselves. A JSON body carries Content-Type: application/json and an
+ * upload carries application/pdf; the API's CORS rule allows exactly those
+ * two request headers (section 8.4). The responses are read with the types of
+ * api/src/contract.ts, the types the handlers build them with.
  *
  * The page parts meet the markup only through the element hooks of section
  * 6.2, plus these conventions, which the stylesheet and the pages rely on:
+ * - The session line #session (with #session-name in it) and the "Sign out"
+ *   entry #sign-out sit at the bottom of the sidebar #app-nav; both are
+ *   hidden until /api/me answers 200, and the script shows both.
  * - #status carries data-notice="loading" while it shows loading text and
  *   data-notice="success" while it shows a success notice; #alert is empty
  *   when there is no failure.
  * - Elements are shown and hidden with the hidden attribute.
+ * - An icon in a control carries aria-hidden="true"; a working text replaces
+ *   only the control's words and leaves its icons in place.
  * - A field error placeholder #<field>-error is filled with
  *   <span class="visually-hidden">Error: </span> and the message.
  * - A confirmation <dialog> holds the question as a p, then two buttons: the
@@ -219,21 +225,46 @@ export function notices(doc: Document): Notices {
 }
 
 /**
+ * The words of a control: each text node in it that holds more than white
+ * space and is not inside an element hidden from assistive technology, such
+ * as an icon with aria-hidden="true".
+ */
+function wordsOf(node: Node): Text[] {
+  return [...node.childNodes].flatMap((child): Text[] => {
+    if (child.nodeType === Node.TEXT_NODE) return (child as Text).data.trim() === '' ? [] : [child as Text];
+    if (child.nodeType !== Node.ELEMENT_NODE || (child as Element).getAttribute('aria-hidden') === 'true') return [];
+    return wordsOf(child);
+  });
+}
+
+/**
  * Puts a button in its working state: disabled, with its working text when
- * it has one (section 6.2). The returned function restores its label and
- * enables it. A disabled button is not a focusable area (HTML Standard,
- * https://html.spec.whatwg.org/multipage/interaction.html#focusable-area),
+ * it has one (section 6.2). The working text takes the place of the button's
+ * words where they stand, so an icon and the element that holds the words
+ * stay, as on the sidebar's "Sign out" entry, whose words the rail hides
+ * (section 6.2). An aria-label, which names the button in place of its words
+ * (https://www.w3.org/TR/accname-1.2/#computation-steps), says the working
+ * text too. The returned function restores the words and the label and
+ * enables the button. A disabled button is not a focusable area (HTML
+ * Standard, https://html.spec.whatwg.org/multipage/interaction.html#focusable-area),
  * so a button that had focus may lose it to the body while it works, and
  * then gets it back. Focus the user moved on to another control stays there.
  */
 export function busy(button: HTMLButtonElement, workingText?: string): () => void {
   const doc = button.ownerDocument;
-  const label = [...button.childNodes];
+  const words = wordsOf(button).map((word) => ({ word, data: word.data }));
+  const ariaLabel = button.getAttribute('aria-label');
   const hadFocus = doc.activeElement === button;
-  if (workingText !== undefined) button.textContent = workingText;
+  if (workingText !== undefined) {
+    words.forEach(({ word }, index) => {
+      word.data = index === 0 ? workingText : '';
+    });
+    if (ariaLabel !== null) button.setAttribute('aria-label', workingText);
+  }
   button.disabled = true;
   return () => {
-    button.replaceChildren(...label);
+    for (const { word, data } of words) word.data = data;
+    if (ariaLabel !== null) button.setAttribute('aria-label', ariaLabel);
     button.disabled = false;
     const active = doc.activeElement;
     if (hadFocus && (active === null || active === doc.body)) button.focus();
@@ -283,9 +314,9 @@ export function showFieldErrors(
     first ??= input;
   }
   if (first === undefined) return false;
-  // One scroll, made by scrollIntoView, which honors the field's scroll margin
-  // and so keeps it clear of the sticky header. Focus alone scrolls without
-  // that margin, and Safari does not scroll to a file input it focuses at all.
+  // One scroll, made by scrollIntoView, which honors the field's scroll margin,
+  // which focus alone does not; and Safari does not scroll to a file input it
+  // focuses at all.
   // The scroll is instant: the page's smooth scrolling is for its links, and a
   // smooth scroll started here never ran in WebKit on Linux, which left the
   // field under the window's edge.
@@ -307,7 +338,11 @@ export function labelled<T extends HTMLElement>(element: T, word: string, hidden
   return element;
 }
 
-/** A link of the private pages: a .text-link. */
+/**
+ * A link of the app pages: a .text-link. A link to a page of the same app is
+ * written from the app's root, such as /customer/?id=…, because each app has
+ * its own host (section 6).
+ */
 export function textLink(doc: Document, href: string, word: string, hidden: string): HTMLAnchorElement {
   const link = doc.createElement('a');
   link.className = 'text-link';
@@ -380,11 +415,12 @@ export interface SignedInPage {
 }
 
 /**
- * The parts of a signed-in page (section 6.2): the session line, #session
- * with "Signed in as {name}" in #session-name, hidden until /api/me answers
- * 200; the "Sign out" button, #sign-out; and the notices. The customer's page
- * says "Taking you to sign in…" before it leaves for the sign-in (section 6.4);
- * the administrator's pages leave without a notice (section 6.5).
+ * The parts of a signed-in page (section 6.2): at the bottom of the sidebar,
+ * the session line, #session with "Signed in as {name}" in #session-name, and
+ * below it the "Sign out" entry, #sign-out, both hidden until /api/me answers
+ * 200; and the notices. The customer's page says "Taking you to sign in…"
+ * before it leaves for the sign-in (section 6.4); the administrator's pages
+ * leave without a notice (section 6.5).
  */
 export function signedInPage(doc: Document, win: PageWindow, fetchImpl: FetchLike, role: SessionRole): SignedInPage {
   const api = createApi(doc, fetchImpl);
@@ -400,7 +436,8 @@ export function signedInPage(doc: Document, win: PageWindow, fetchImpl: FetchLik
   };
 
   // Sign-out ends the session on the server, then goes where the API says:
-  // the pool's managed-login logout, which comes back to /signed-out/ (section 5.5).
+  // the pool's managed-login logout, which comes back to this app's own
+  // /signed-out/, or that page itself when there was no session (sections 4.4, 5.5).
   signOut.addEventListener('click', async () => {
     const done = busy(signOut, 'Signing out…');
     const result = await api.logout();
@@ -409,6 +446,14 @@ export function signedInPage(doc: Document, win: PageWindow, fetchImpl: FetchLik
       return;
     }
     done();
+    // On a phone the sidebar is open in the drawer, a modal dialog, and while
+    // it is open everything outside it is inert, so the alert in main would
+    // never be announced (HTML Standard, inert subtrees:
+    // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees).
+    // Closing the drawer first gives focus back to "Menu", the control that
+    // opened it (https://html.spec.whatwg.org/multipage/interactive-elements.html#close-the-dialog).
+    const drawer = signOut.closest('dialog');
+    if (drawer?.open) drawer.close();
     notice.failure('We could not sign you out. Try again.');
   });
 
@@ -426,6 +471,7 @@ export function signedInPage(doc: Document, win: PageWindow, fetchImpl: FetchLik
       if (me) {
         sessionName.textContent = `Signed in as ${me.data.role === 'customer' ? me.data.customer.companyName : me.data.email}`;
         session.hidden = false;
+        signOut.hidden = false;
         signedIn = true;
       }
       return result;

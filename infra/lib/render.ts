@@ -138,7 +138,8 @@ export function tokenValues(env: SiteEnv, shared: SharedEnv): TokenValues {
   if (env.environment === 'msp-prod' && !mailFrom.includes(`<${business.email}>`)) {
     throw new Error(`msp-prod: MAIL_FROM ${JSON.stringify(mailFrom)} must send from the shop's address, ${business.email}`);
   }
-  const loginDomain = (prefix: string): string => `${prefix}.auth.${shared.region}.amazoncognito.com`;
+  const loginDomain = (prefix: string | undefined): string | undefined =>
+    prefix === undefined ? undefined : `${prefix}.auth.${shared.region}.amazoncognito.com`;
   const callbacks = (app: string): string[] => [`${apiOrigin}/api/auth/${app}/callback`];
   const logouts = [`${siteOrigin}/signed-out/`, `${siteOrigin}/signed-out/no-access/`];
   const subdomain = (domain: string): string => domain.slice(0, -`.${env.siteDomain}`.length);
@@ -185,7 +186,9 @@ export function tokenValues(env: SiteEnv, shared: SharedEnv): TokenValues {
 
 /** The value of a token. Throws, naming the token and its place, when it has none. */
 function valueOf(values: TokenValues, key: string, where: string): unknown {
-  if (!Object.hasOwn(values, key)) throw new Error(`${where}: the token @@${key}@@ has no value`);
+  if (!Object.hasOwn(values, key) || values[key] === undefined) {
+    throw new Error(`${where}: the token @@${key}@@ has no value`);
+  }
   return values[key];
 }
 

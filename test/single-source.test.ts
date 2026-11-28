@@ -203,7 +203,7 @@ describe('shipped files', () => {
 
 describe("this build's switches", () => {
   it('leaves the customer login and both photos off', () => {
-    expect(options.customerLoginPath).toBeNull();
+    expect(options.customerLogin).toBe(false);
     expect(options.photos.opening).toBeNull();
     expect(options.photos.location).toBeNull();
   });
@@ -233,7 +233,8 @@ describe('the domain (section 9.1 of the portal specification)', () => {
   });
 
   it('scans the site, the API, the templates, the render and the config', () => {
-    for (const path of ['astro.config.mjs', join('src', 'lib', 'site-env.ts'), join('api', 'src', 'routes.ts'), join('public', 'robots.txt')]) {
+    const site = ['site-env.ts', 'site-app.ts', 'origins.ts', 'build-env.ts', 'links.ts'].map((file) => join('src', 'lib', file));
+    for (const path of ['astro.config.mjs', ...site, join('api', 'src', 'routes.ts'), join('public', 'robots.txt')]) {
       expect(scanned).toContain(path);
     }
   });

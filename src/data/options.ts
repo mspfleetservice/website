@@ -1,6 +1,6 @@
 /**
  * What the owner switches on. Each switch is set here and nowhere else; the
- * pages read it and show its off state while it is null.
+ * pages read it and show its off state while it is false or null.
  */
 import type { ImageMetadata } from 'astro';
 
@@ -13,8 +13,11 @@ export interface Photo {
 }
 
 export interface Options {
-  /** The site path of the customer login, such as "/portal/", or null while the login is not built. */
-  readonly customerLoginPath: string | null;
+  /**
+   * Whether the site shows the "Customer login" link, which leads to the
+   * customer app's home at https://{PortalDomain}/ of the build's environment.
+   */
+  readonly customerLogin: boolean;
   /** The two photo slots. null shows the slot's designed no-photo state. */
   readonly photos: {
     readonly opening: Photo | null;
@@ -23,7 +26,7 @@ export interface Options {
 }
 
 export const options: Options = {
-  customerLoginPath: null,
+  customerLogin: false,
   photos: {
     opening: null,
     location: null,

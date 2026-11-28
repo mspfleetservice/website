@@ -2,13 +2,16 @@
 /**
  * The black footer: the name and the description, then the address, the
  * contact links, the hours and the Footer navigation, then the owner's notice
- * for the make names and logos.
+ * for the make names and logos. The Footer navigation ends with the customer
+ * login link while options.customerLogin is true, the same link as the
+ * header's (src/lib/build-env.ts names the build's environment).
  */
 import { business } from '../data/business';
 import { options } from '../data/options';
 import { sections } from '../data/sections';
 import { addressText } from '../lib/address';
-import { directionsHref, mailtoHref, sitePathHref, telHref } from '../lib/links';
+import { env } from '../lib/build-env';
+import { directionsHref, mailtoHref, portalHref, telHref } from '../lib/links';
 import OpenHours from './OpenHours.astro';
 import Words from './Words.astro';
 
@@ -19,7 +22,7 @@ interface Props {
 const { linkBase } = Astro.props;
 const { address, hours, phone, email } = business;
 const [local, domain] = email.split('@');
-const loginHref = options.customerLoginPath && sitePathHref(options.customerLoginPath);
+const loginHref = options.customerLogin && portalHref(env);
 ---
 <footer class="site-footer" data-band="dark">
   <div class="wrap">

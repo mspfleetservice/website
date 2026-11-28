@@ -1,8 +1,8 @@
 /**
  * Requests and responses of the HTTP API (section 4.1 of the specification):
  * the payload 2.0 event and response, the security headers every response
- * carries, the two cookies, the CSRF checks of the fetch routes, redirects,
- * error bodies and the top-level catch.
+ * carries, the cookies of each app, the CSRF and origin checks of the fetch
+ * routes, redirects to the two apps, error bodies and the top-level catch.
  *
  * Payload format 2.0: header names arrive in lowercase and repeated headers
  * are joined with commas; cookies arrive in `cookies`, and a response sets
@@ -17,6 +17,7 @@ import type {
   ErrorStatusByCode,
   InvalidRequestError,
   PlainError,
+  SessionRole,
   ValidatedField,
 } from '../contract.ts';
 import type { Config, PoolConfig } from '../config.ts';
@@ -51,10 +52,14 @@ export interface HttpResponse {
   isBase64Encoded?: boolean;
 }
 
-/** The headers every response carries, whatever its status. */
+/**
+ * The headers every response carries, whatever its status. HSTS covers the
+ * subdomains of `{ApiDomain}` too, as ASVS 3.4.1 asks for level 2 (E269); no
+ * web host sits under `{ApiDomain}` (section 8.4).
+ */
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'Cache-Control': 'no-store',
-  'Strict-Transport-Security': 'max-age=31536000',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "frame-ancestors 'none'",
@@ -76,10 +81,21 @@ function withSecurityHeaders(headers: Readonly<Record<string, string>> | undefin
 export const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 
-/** The session cookie. The `__Host-Http-` prefix keeps it host-only, secure and HTTP-only. */
-export const SESSION_COOKIE = '__Host-Http-session';
-/** The cookie that ties a login to the browser that started it. */
-export const LOGIN_COOKIE = '__Host-Http-login';
+/**
+ * The session cookie of each app (D39). Both apps call one host,
+ * `{ApiDomain}`, so a browser sends every cookie of that host with each call;
+ * a name of its own keeps one app's session out of the other's routes. The
+ * `__Host-Http-` prefix keeps each one host-only, secure and HTTP-only.
+ */
+export const SESSION_COOKIES: Readonly<Record<SessionRole, string>> = Object.freeze({
+  customer: '__Host-Http-customer-session',
+  admin: '__Host-Http-admin-session',
+});
+/** The cookie of each app that ties a login to the browser that started it. */
+export const LOGIN_COOKIES: Readonly<Record<SessionRole, string>> = Object.freeze({
+  customer: '__Host-Http-customer-login',
+  admin: '__Host-Http-admin-login',
+});
 
 /** The session cookie's lifetime: 8 hours, the session's absolute limit. */
 export const SESSION_MAX_AGE_S = 28_800;
@@ -126,41 +142,73 @@ function cookieValue(value: string): string {
   return value;
 }
 
-/** Sets the session cookie (section 4.4, callback step 6). */
-export function sessionCookie(sessionId: string): string {
-  return cookie(SESSION_COOKIE, cookieValue(sessionId), 'Strict', SESSION_MAX_AGE_S);
+/** Sets the app's session cookie (section 4.4, callback step 6). */
+export function sessionCookie(app: SessionRole, sessionId: string): string {
+  return cookie(SESSION_COOKIES[app], cookieValue(sessionId), 'Strict', SESSION_MAX_AGE_S);
 }
 
-/** Clears the session cookie. */
-export function clearSessionCookie(): string {
-  return cookie(SESSION_COOKIE, '', 'Strict', 0);
+/** Clears the app's session cookie. */
+export function clearSessionCookie(app: SessionRole): string {
+  return cookie(SESSION_COOKIES[app], '', 'Strict', 0);
 }
 
-/** Sets the login cookie. Lax, so it comes back on Cognito's cross-site redirect to the callback. */
-export function loginCookie(state: string): string {
-  return cookie(LOGIN_COOKIE, cookieValue(state), 'Lax', LOGIN_MAX_AGE_S);
+/** Sets the app's login cookie. Lax, so it comes back on the redirect from the sign-in host to the callback. */
+export function loginCookie(app: SessionRole, state: string): string {
+  return cookie(LOGIN_COOKIES[app], cookieValue(state), 'Lax', LOGIN_MAX_AGE_S);
 }
 
-/** Clears the login cookie. */
-export function clearLoginCookie(): string {
-  return cookie(LOGIN_COOKIE, '', 'Lax', 0);
+/** Clears the app's login cookie. */
+export function clearLoginCookie(app: SessionRole): string {
+  return cookie(LOGIN_COOKIES[app], '', 'Lax', 0);
+}
+
+/** The origins of the two apps; a whole Config passes. */
+export type AppOrigins = Pick<Config, 'portalOrigin' | 'adminOrigin'>;
+
+/** The origin of an app: `https://{PortalDomain}` for `customer`, `https://{AdminDomain}` for `admin`. */
+export function appOrigin(origins: AppOrigins, app: SessionRole): string {
+  return app === 'customer' ? origins.portalOrigin : origins.adminOrigin;
 }
 
 /**
- * The CSRF checks of a fetch route (section 4.1): `X-Portal-Request: 1`, an
- * `Origin` exactly equal to the site's origin, and a `Sec-Fetch-Site` of
- * `same-site` when the browser sends one. Navigation routes skip them,
- * because a top-level navigation carries no custom header. A request for no
- * known route gets the checks of a fetch route.
+ * The app an `Origin` names (section 4.1): the portal's origin gives
+ * `customer`, the admin app's origin `admin`, and every other value, the
+ * marketing site's origin and a missing header among them, nothing. The
+ * comparison is exact, as the Origin header is serialized by the browser
+ * (https://www.rfc-editor.org/rfc/rfc6454#section-7).
  */
-export function passesRequestChecks(event: HttpEvent, route: Route | undefined, siteOrigin: string): boolean {
+export function originApp(origin: string | undefined, origins: AppOrigins): SessionRole | undefined {
+  if (origin === undefined) return undefined;
+  if (origin === origins.portalOrigin) return 'customer';
+  if (origin === origins.adminOrigin) return 'admin';
+  return undefined;
+}
+
+/**
+ * The app a request acts for: the route's role for a `customer` or `admin`
+ * route, otherwise the app of its `Origin` (sections 4.1 and 4.2).
+ */
+export function requestApp(event: HttpEvent, route: Pick<Route, 'role'>, origins: AppOrigins): SessionRole | undefined {
+  if (route.role === 'customer' || route.role === 'admin') return route.role;
+  return originApp(header(event, 'origin'), origins);
+}
+
+/**
+ * The CSRF and origin checks of a fetch route (section 4.1, D39):
+ * `X-Portal-Request: 1`; an `Origin` that belongs to the route, the portal's
+ * for a `customer` route, the admin app's for an `admin` route, and either
+ * for a route of role `none` or `any`; and a `Sec-Fetch-Site` of `same-site`
+ * when the browser sends one. Navigation routes skip them, because a
+ * top-level navigation carries no custom header. A request for no known
+ * route gets the checks of a route of role `none`.
+ */
+export function passesRequestChecks(event: HttpEvent, route: Route | undefined, origins: AppOrigins): boolean {
   if (route?.kind === 'navigation') return true;
   const fetchSite = header(event, 'sec-fetch-site');
-  return (
-    header(event, 'x-portal-request') === '1' &&
-    header(event, 'origin') === siteOrigin &&
-    (fetchSite === undefined || fetchSite === 'same-site')
-  );
+  const app = originApp(header(event, 'origin'), origins);
+  const role = route?.role ?? 'none';
+  const originFits = role === 'customer' || role === 'admin' ? app === role : app !== undefined;
+  return header(event, 'x-portal-request') === '1' && originFits && (fetchSite === undefined || fetchSite === 'same-site');
 }
 
 function response(statusCode: number, headers: Record<string, string>, body?: string, cookies?: string[]): HttpResponse {
@@ -186,23 +234,25 @@ function isAbsoluteHttpsUrl(location: string): boolean {
 }
 
 /** The parts of the configuration that say where a redirect may go; a whole Config passes. */
-export type RedirectTargets = Pick<Config, 'region' | 'receiptsBucket' | 'siteOrigin'> & {
+export type RedirectTargets = Pick<Config, 'region' | 'receiptsBucket' | 'portalOrigin' | 'adminOrigin'> & {
   readonly customer: Pick<PoolConfig, 'loginDomain'>;
   readonly admin: Pick<PoolConfig, 'loginDomain'>;
 };
 
 /**
  * The bases a redirect `Location` may start with (section 4.1): a page of the
- * site, the managed login of either pool, and the receipts bucket in the
- * virtual-hosted form the S3 presigner gives,
+ * portal or of the admin app, the managed login of either pool, and the
+ * receipts bucket in the virtual-hosted form the S3 presigner gives,
  * `https://<bucket>.s3.<Region>.amazonaws.com/`
  * (https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html).
- * Each base ends with the slash after its host, so a look-alike host such as
- * `https://{SiteDomain}.example.net/` or a user-info part cannot pass.
+ * The marketing site is not one of them. Each base ends with the slash after
+ * its host, so a look-alike host such as `https://{PortalDomain}.example.net/`
+ * or a user-info part cannot pass.
  */
 export function redirectBases(targets: RedirectTargets): string[] {
   return [
-    `${targets.siteOrigin}/`,
+    `${targets.portalOrigin}/`,
+    `${targets.adminOrigin}/`,
     `https://${targets.customer.loginDomain}/`,
     `https://${targets.admin.loginDomain}/`,
     `https://${targets.receiptsBucket}.s3.${targets.region}.amazonaws.com/`,
@@ -215,27 +265,29 @@ export function isAllowedRedirect(location: string, targets: RedirectTargets): b
 }
 
 /**
- * A redirect, to a page of the site, a Cognito managed login or the receipts
- * bucket only; any other `Location` throws. It must be absolute, because a
+ * A redirect, to a page of one of the two apps, a Cognito managed login or
+ * the receipts bucket only; any other `Location` throws. It must be absolute, because a
  * browser resolves a relative one against the API's own host
  * (https://www.rfc-editor.org/rfc/rfc9110#section-10.2.2). Callers pass the
  * function's Config as `targets`.
  */
 export function redirect(statusCode: 302 | 303, location: string, targets: RedirectTargets, cookies?: string[]): HttpResponse {
   if (!isAllowedRedirect(location, targets)) {
-    throw new TypeError('A redirect Location must be an absolute https URL of the site, a login domain or the receipts bucket.');
+    throw new TypeError('A redirect Location must be an absolute https URL of an app, a login domain or the receipts bucket.');
   }
   return response(statusCode, { Location: location }, undefined, cookies);
 }
 
 /**
- * The absolute URL of a page of the site, such as
- * `sitePage(origin, '/portal/', { error: 'file' })` for `https://{SiteDomain}/portal/?error=file`.
+ * The absolute URL of a page of an app, such as
+ * `appPage(config, 'customer', '/', { error: 'file' })` for
+ * `https://{PortalDomain}/?error=file`, or
+ * `appPage(config, 'admin', '/signed-out/')` for `https://{AdminDomain}/signed-out/`.
  */
-export function sitePage(siteOrigin: string, path: string, query?: Record<string, string>): string {
-  if (!path.startsWith('/') || path.startsWith('//')) throw new TypeError('A site page path must start with one slash.');
+export function appPage(origins: AppOrigins, app: SessionRole, path: string, query?: Record<string, string>): string {
+  if (!path.startsWith('/') || path.startsWith('//')) throw new TypeError('An app page path must start with one slash.');
   const search = query === undefined ? '' : new URLSearchParams(query).toString();
-  return `${siteOrigin}${path}${search === '' ? '' : `?${search}`}`;
+  return `${appOrigin(origins, app)}${path}${search === '' ? '' : `?${search}`}`;
 }
 
 const errorStatus = {
@@ -346,19 +398,29 @@ export async function callUpstream<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The page a navigation route's error page links back to: the admin page for admin routes, else the portal. */
-export function homeOf(route: Route, siteOrigin: string): PageLink {
-  const admin = route.path.startsWith('/api/admin/') || route.path.startsWith('/api/auth/admin/');
-  return admin
-    ? { href: sitePage(siteOrigin, '/admin/'), text: 'Go to the staff page' }
-    : { href: sitePage(siteOrigin, '/portal/'), text: 'Go to your receipts' };
+/**
+ * The app a navigation route belongs to, by its path (section 4.1): the admin
+ * app for `/api/admin/…` and `/api/auth/admin/…`, otherwise the portal.
+ */
+export function navigationApp(route: Pick<Route, 'path'>): SessionRole {
+  return route.path.startsWith('/api/admin/') || route.path.startsWith('/api/auth/admin/') ? 'admin' : 'customer';
+}
+
+/**
+ * The page a navigation route's error page links back to: the root of the
+ * route's own app, with the words of that app's 404 page (section 6.8).
+ */
+export function homeOf(route: Pick<Route, 'path'>, origins: AppOrigins): PageLink {
+  return navigationApp(route) === 'admin'
+    ? { href: appPage(origins, 'admin', '/'), text: 'Go to the customer list' }
+    : { href: appPage(origins, 'customer', '/'), text: 'Go to your receipts' };
 }
 
 export type Handler = (event: HttpEvent) => Promise<HttpResponse>;
 
 export interface HandlerOptions {
-  /** `https://{SiteDomain}`. */
-  siteOrigin: string;
+  /** `https://{PortalDomain}` and `https://{AdminDomain}`; the function's Config passes. */
+  origins: AppOrigins;
   logger?: Logger;
   clock?: Clock;
 }
@@ -389,8 +451,8 @@ function writeLine(log: Logger, fields: LogFields, serverError: boolean): void {
 /**
  * Wraps a function's handler in the rules every request follows:
  *
- * 1. A fetch route whose CSRF headers fail answers 400 `bad_request` before
- *    the handler runs.
+ * 1. A fetch route whose CSRF or origin checks fail answers 400
+ *    `bad_request` before the handler runs.
  * 2. One `try`/`catch` around the handler. The catch logs only
  *    `errorCode` and the error's `name`, never its message or stack, and adds
  *    1 to `ServerErrors`. A fetch route then answers 500 `server_error`, a
@@ -413,7 +475,7 @@ export function wrapHandler(handler: Handler, options: HandlerOptions): Handler 
     const route = findRoute(event.routeKey);
     let result: HttpResponse;
     let counted = false;
-    if (!passesRequestChecks(event, route, options.siteOrigin)) {
+    if (!passesRequestChecks(event, route, options.origins)) {
       result = errorResponse(apiError('bad_request'));
     } else {
       try {
@@ -434,7 +496,7 @@ export function wrapHandler(handler: Handler, options: HandlerOptions): Handler 
         const code = upstream ? 'upstream_error' : 'server_error';
         result =
           route?.kind === 'navigation'
-            ? errorPage(errorStatus[code], homeOf(route, options.siteOrigin))
+            ? errorPage(errorStatus[code], homeOf(route, options.origins))
             : errorResponse(apiError(code));
       }
     }

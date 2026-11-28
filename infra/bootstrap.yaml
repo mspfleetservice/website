@@ -478,7 +478,11 @@ Resources:
               - cognito-idp:DescribeUserPoolClient
             Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
 
-  # Where the deploy job uploads the function bundles for site-app.
+  # Where the deploy job uploads the function bundles for site-app. A
+  # current object never expires, because the deployed functions name it and
+  # a failed update rolls back to it however long ago it was uploaded; an
+  # object that a newer upload replaced is kept 30 days, and an unfinished
+  # multipart upload is dropped after a day.
   ArtifactsBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -495,11 +499,16 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
       LifecycleConfiguration:
         Rules:
-          - Id: expire-artifacts
+          - Id: expire-old-artifact-versions
             Status: Enabled
-            ExpirationInDays: 30
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
 
   # The alarms of site-app send here.
   AlertTopic:

@@ -474,7 +474,7 @@ describe.each(SITE_ENV_NAMES)('bootstrap.yaml of %s', (envName) => {
     ]);
   });
 
-  it('keeps a private artifacts bucket whose objects expire after 30 days', () => {
+  it('keeps a private, versioned artifacts bucket that expires only replaced versions and unfinished uploads', () => {
     expect(resource(doc(), 'ArtifactsBucket').Properties).toEqual({
       BucketName: sub('site-artifacts-${AWS::AccountId}'),
       PublicAccessBlockConfiguration: {
@@ -485,8 +485,25 @@ describe.each(SITE_ENV_NAMES)('bootstrap.yaml of %s', (envName) => {
       },
       OwnershipControls: { Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] },
       BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: 'AES256' } }] },
-      LifecycleConfiguration: { Rules: [{ Id: 'expire-artifacts', Status: 'Enabled', ExpirationInDays: 30 }] },
+      VersioningConfiguration: { Status: 'Enabled' },
+      LifecycleConfiguration: {
+        Rules: [
+          {
+            Id: 'expire-old-artifact-versions',
+            Status: 'Enabled',
+            NoncurrentVersionExpiration: { NoncurrentDays: 30 },
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+          },
+        ],
+      },
     });
+  });
+
+  it('never expires a current artifact, which a rollback of site-app reads', () => {
+    const rules: Record<string, Json>[] = resource(doc(), 'ArtifactsBucket').Properties.LifecycleConfiguration.Rules;
+    const expiring = rules.filter((rule) => 'ExpirationInDays' in rule || 'ExpirationDate' in rule || 'Transitions' in rule);
+    expect(rules.length).toBeGreaterThan(0);
+    expect(expiring).toEqual([]);
   });
 
   it('sends the alarms of site-app, and only those, to the alert address', () => {

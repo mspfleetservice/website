@@ -630,9 +630,9 @@ Resources:
             Method: GET
             Path: /api/me
         # The catch-all routes: a GET, POST, PUT, PATCH, DELETE or HEAD request
-        # below the root that no route above or below matches takes the greedy
-        # route of its method, because API Gateway picks a full match before a
-        # greedy one
+        # that no route above or below matches, on the root path too, takes the
+        # greedy route of its method, because API Gateway picks a full match
+        # before a greedy one
         # (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-routes.html).
         # There is none for OPTIONS, none for ANY and no $default route, so
         # no route matches an OPTIONS request and API Gateway answers every

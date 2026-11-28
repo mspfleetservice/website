@@ -12,7 +12,7 @@
  *
  * Beside the table, the HTTP API has six catch-all routes, one for each of
  * `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `HEAD` on the greedy path
- * `/{proxy+}`, which take every request of that method, on a path below the root, that no row matches:
+ * `/{proxy+}`, which take every request of that method that no row matches, on the root path too:
  * API Gateway picks a full match before a greedy match
  * (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-routes.html).
  * They are not rows, because nothing serves them: the function named below
@@ -141,7 +141,7 @@ export function routesOf(fn: RouteFunction): Route[] {
  */
 export const CATCH_ALL_METHODS = Object.freeze(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const);
 
-/** The greedy path of the catch-all routes, which catches every path below the root. */
+/** The greedy path of the catch-all routes, which catches every path, the root included. */
 export const CATCH_ALL_PATH = '/{proxy+}';
 
 /** The routeKey of a catch-all route, such as `GET /{proxy+}`. */

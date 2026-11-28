@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -64,6 +65,15 @@ const ITEM_ACCESS: Record<string, string[]> = {
 };
 
 const same = (a: Json, b: Json): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** The settings of both sign-in pages, and the read of Cognito's merged defaults they were copied from (D38). */
+const BRANDING_SETTINGS: Json = JSON.parse(readFileSync(new URL('../branding/settings.json', import.meta.url), 'utf8'));
+const COGNITO_DEFAULTS: Json = JSON.parse(
+  readFileSync(new URL('../branding/cognito-defaults.json', import.meta.url), 'utf8'),
+);
+
+/** The shop's mark, the site's icon. */
+const MARK = readFileSync(new URL('../../public/favicon.svg', import.meta.url));
 
 /**
  * The host the API sends people to for one pool (section 8.1): the prefix
@@ -197,10 +207,19 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
         TokenValidityUnits: { RefreshToken: 'minutes' },
         ReadAttributes: ['email', 'email_verified'],
       });
+      // Every property: the shop's settings and its mark as the form logo and
+      // the favicon (D38), on the client of the pool's own app.
       expect(props(`${kind}Branding`)).toEqual({
         UserPoolId: pool,
         ClientId: { Ref: `${kind}Client` },
-        UseCognitoProvidedValues: true,
+        UseCognitoProvidedValues: false,
+        Settings: BRANDING_SETTINGS,
+        Assets: ['FORM_LOGO', 'FAVICON_SVG'].map((Category) => ({
+          Category,
+          ColorMode: 'DYNAMIC',
+          Extension: 'SVG',
+          Bytes: MARK.toString('base64'),
+        })),
       });
     }
   });
@@ -588,6 +607,165 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
       HttpApiId: { Value: { Ref: 'HttpApi' } },
     });
   });
+});
+
+/** DESIGN.md's color tokens that have a hex value, written as Cognito writes a color: lower-case rrggbbaa. */
+const DESIGN_COLORS: Record<string, string> = Object.fromEntries(
+  Object.entries(
+    parse(readFileSync(new URL('../../DESIGN.md', import.meta.url), 'utf8').split(/^---$/m)[1] as string)
+      .colors as Record<string, string>,
+  )
+    .filter(([, value]) => /^#[0-9A-Fa-f]{6}$/.test(value))
+    .map(([name, value]) => [name, `${value.slice(1).toLowerCase()}ff`]),
+);
+
+/**
+ * The settings the shop changes from Cognito's defaults, each with the
+ * DESIGN.md token it takes (section 6.3): the primary button black with white
+ * words, the links ink and the focus black on the light page; the mirror,
+ * white, on the dark one, as --focus is white on a dark band.
+ */
+const SHOP_COLORS: Record<string, string> = {
+  'components.primaryButton.lightMode.defaults.backgroundColor': 'black',
+  'components.primaryButton.lightMode.hover.backgroundColor': 'black',
+  'components.primaryButton.lightMode.active.backgroundColor': 'black',
+  'components.primaryButton.darkMode.defaults.backgroundColor': 'white',
+  'components.primaryButton.darkMode.defaults.textColor': 'black',
+  'components.primaryButton.darkMode.hover.backgroundColor': 'white',
+  'components.primaryButton.darkMode.hover.textColor': 'black',
+  'components.primaryButton.darkMode.active.backgroundColor': 'white',
+  'components.primaryButton.darkMode.active.textColor': 'black',
+  'componentClasses.link.lightMode.defaults.textColor': 'ink',
+  'componentClasses.link.lightMode.hover.textColor': 'ink',
+  'componentClasses.link.darkMode.defaults.textColor': 'white',
+  'componentClasses.link.darkMode.hover.textColor': 'white',
+  'componentClasses.focusState.lightMode.borderColor': 'black',
+  'componentClasses.focusState.darkMode.borderColor': 'white',
+};
+
+/** The one change that is not a color: Cognito's defaults hide the form logo, and D38 shows the mark there. */
+const SHOP_SWITCHES: Record<string, Json> = { 'components.form.logo.enabled': true };
+
+/** Every leaf of a settings object by its dotted path; a list is one leaf. */
+function leaves(value: Json, path = ''): [string, Json][] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return [[path, value]];
+  return Object.entries(value).flatMap(([key, entry]) => leaves(entry, path === '' ? key : `${path}.${key}`));
+}
+
+/** The value at a dotted path of the settings; fails the test when the path is not there. */
+function setting(path: string): string {
+  const value = path.split('.').reduce<Json>((node, key) => node?.[key], BRANDING_SETTINGS);
+  expect(value, path).toBeTypeOf('string');
+  return value;
+}
+
+/** WCAG 2.2 relative luminance of an opaque rrggbbaa color. */
+function luminance(color: string): number {
+  expect(color, 'an opaque rrggbbaa color').toMatch(/^[0-9a-f]{6}ff$/);
+  const [r, g, b] = [0, 2, 4]
+    .map((at) => Number.parseInt(color.slice(at, at + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG 2.2 contrast ratio of two opaque colors. */
+function contrast(a: string, b: string): number {
+  const [lighter, darker] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+const MODES = ['lightMode', 'darkMode'] as const;
+const BUTTON_STATES = ['defaults', 'hover', 'active'] as const;
+const LINK_STATES = ['defaults', 'hover'] as const;
+/** The two surfaces a link sits on in each mode: the form and the page around it. */
+const surfaces = (mode: string) => [`components.form.${mode}.backgroundColor`, `components.pageBackground.${mode}.color`];
+
+describe('the sign-in page branding (D38)', () => {
+  it('copies the read of Cognito merged defaults key by key and changes only the shop colors and the form logo switch', () => {
+    expect(COGNITO_DEFAULTS.UseCognitoProvidedValues).toBe(true);
+    const defaults = new Map(leaves(COGNITO_DEFAULTS.Settings));
+    const ours = new Map(leaves(BRANDING_SETTINGS));
+    expect([...ours.keys()].sort()).toEqual([...defaults.keys()].sort());
+    const changed = Object.fromEntries([...ours].filter(([path, value]) => !same(value, defaults.get(path))));
+    expect(changed).toEqual({
+      ...Object.fromEntries(Object.entries(SHOP_COLORS).map(([path, token]) => [path, DESIGN_COLORS[token]])),
+      ...SHOP_SWITCHES,
+    });
+  });
+
+  it('sets every changed color to a DESIGN.md token, and none to the red the Call buttons keep', () => {
+    const tokens = new Map(Object.entries(DESIGN_COLORS).map(([name, value]) => [value, name]));
+    const defaults = new Map(leaves(COGNITO_DEFAULTS.Settings));
+    const changedColors = leaves(BRANDING_SETTINGS).filter(
+      ([path, value]) => /Color$/.test(path) && !same(value, defaults.get(path)),
+    );
+    expect(changedColors.map(([path]) => path).sort()).toEqual(Object.keys(SHOP_COLORS).sort());
+    for (const [path, value] of changedColors) {
+      expect(tokens.get(value), path).toBe(SHOP_COLORS[path]);
+      expect(tokens.get(value), path).not.toMatch(/^red/);
+    }
+  });
+
+  it('measures contrast as WCAG 2.2 does', () => {
+    expect(contrast('000000ff', 'ffffffff')).toBe(21);
+    expect(contrast('ffffffff', 'ffffffff')).toBe(1);
+    expect(contrast('767676ff', 'ffffffff')).toBeGreaterThan(4.5);
+    expect(contrast('777777ff', 'ffffffff')).toBeLessThan(4.5);
+    expect(() => contrast('00000080', 'ffffffff')).toThrow();
+  });
+
+  it('gives the button words and the links at least 4.5:1 in both modes (WCAG 1.4.3)', () => {
+    for (const mode of MODES) {
+      for (const state of BUTTON_STATES) {
+        const button = `components.primaryButton.${mode}.${state}`;
+        const ratio = contrast(setting(`${button}.textColor`), setting(`${button}.backgroundColor`));
+        expect(ratio, button).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const state of LINK_STATES) {
+        const link = `componentClasses.link.${mode}.${state}.textColor`;
+        for (const surface of surfaces(mode)) {
+          expect(contrast(setting(link), setting(surface)), `${link} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('gives the primary button and the focus ring at least 3:1 against what they sit on in both modes (WCAG 1.4.11)', () => {
+    for (const mode of MODES) {
+      for (const state of BUTTON_STATES) {
+        const fill = `components.primaryButton.${mode}.${state}.backgroundColor`;
+        for (const surface of surfaces(mode)) {
+          expect(contrast(setting(fill), setting(surface)), `${fill} on ${surface}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+      const focus = `componentClasses.focusState.${mode}.borderColor`;
+      for (const surface of [...surfaces(mode), `componentClasses.input.${mode}.defaults.backgroundColor`]) {
+        expect(contrast(setting(focus), setting(surface)), `${focus} on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it.each(SITE_ENV_NAMES)('gives both pools of %s the same settings and mark', (envName) => {
+    const { doc } = rendered[envName].templates.app;
+    const [customer, admin] = ['CustomerBranding', 'AdminBranding'].map((id) => resource(doc, id).Properties);
+    expect(customer.UseCognitoProvidedValues).toBe(false);
+    expect(admin.UseCognitoProvidedValues).toBe(false);
+    expect(customer.Settings).toEqual(BRANDING_SETTINGS);
+    expect(admin.Settings).toEqual(customer.Settings);
+    expect(admin.Assets).toEqual(customer.Assets);
+    for (const asset of customer.Assets) expect(Buffer.from(asset.Bytes, 'base64'), asset.Category).toEqual(MARK);
+  });
+
+  it.each(SITE_ENV_NAMES)(
+    'keeps app.yaml of %s within the 1 MB CloudFormation takes from S3 and each branding request within 2 MB',
+    (envName) => {
+      const { text, doc } = rendered[envName].templates.app;
+      expect(Buffer.byteLength(text)).toBeLessThan(1_000_000);
+      for (const [id, res] of resourcesOfType(doc, 'AWS::Cognito::ManagedLoginBranding')) {
+        expect(Buffer.byteLength(JSON.stringify(res.Properties)), id).toBeLessThan(2_000_000);
+      }
+    },
+  );
 });
 
 describe('every template', () => {

@@ -19,7 +19,13 @@
  * render fails, naming the cause, when a token has no value, when "@@" is left
  * anywhere in the output, and when the msp-prod sender address is not the
  * shop's own address.
+ *
+ * The look of the sign-in pages (D38) comes from two files that both
+ * environments share: infra/branding/settings.json, Cognito's merged default
+ * settings with the shop's colors, and public/favicon.svg, the shop's mark,
+ * which the site serves too, so the mark has one source.
  */
+import { Buffer } from 'node:buffer';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,12 +40,25 @@ export type TemplateName = (typeof TEMPLATE_NAMES)[number];
 /** The folder of the five sources: infra/. */
 export const SOURCE_DIR = fileURLToPath(new URL('../', import.meta.url));
 
-/** Where render() reads from. The tests pass fixture folders; the defaults are the real ones. */
+/** The settings of both sign-in pages: Cognito's merged defaults with the shop's colors (D38). */
+export const BRANDING_SETTINGS_FILE = fileURLToPath(new URL('../branding/settings.json', import.meta.url));
+
+/** The shop's mark, the site's icon: the form logo and the favicon of both sign-in pages (D38). */
+export const LOGIN_MARK_FILE = fileURLToPath(new URL('../../public/favicon.svg', import.meta.url));
+
+/** The most base64 characters Cognito takes for one image of a branding style (AssetType Bytes). */
+export const ASSET_BASE64_LIMIT = 1_000_000;
+
+/** Where render() reads from. The tests pass fixture folders and files; the defaults are the real ones. */
 export interface RenderOptions {
   /** The folder of the five sources; infra/ by default. */
   readonly sourceDir?: string;
   /** The folder of the environment files; infra/env/ by default. */
   readonly envDir?: string;
+  /** The branding settings; infra/branding/settings.json by default. */
+  readonly settingsFile?: string;
+  /** The mark; public/favicon.svg by default. */
+  readonly markFile?: string;
 }
 
 /** The token values of one environment, by key. */
@@ -258,6 +277,37 @@ export function tokenValues(env: SiteEnv, shared: SharedEnv): TokenValues {
   };
 }
 
+/**
+ * The two branding tokens of section 8.1, the same in both environments:
+ * BRANDING_SETTINGS, the settings object as it is, and LOGIN_MARK_B64, the
+ * mark in base64. Throws, naming the file, when the settings are not JSON or
+ * not a JSON object, or when the mark is empty or longer in base64 than
+ * Cognito takes for an image.
+ */
+export function brandingValues(
+  settingsText: string,
+  settingsFile: string,
+  mark: Uint8Array,
+  markFile: string,
+): TokenValues {
+  let settings: unknown;
+  try {
+    settings = JSON.parse(settingsText);
+  } catch (error) {
+    throw new Error(`${settingsFile}: the branding settings are not JSON: ${(error as Error).message}`);
+  }
+  if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) {
+    throw new Error(`${settingsFile}: the branding settings must be a JSON object`);
+  }
+  const base64 = Buffer.from(mark).toString('base64');
+  if (base64.length === 0 || base64.length > ASSET_BASE64_LIMIT) {
+    throw new Error(
+      `${markFile}: the mark is ${base64.length} base64 characters; Cognito takes 1 to ${ASSET_BASE64_LIMIT} for an image`,
+    );
+  }
+  return { BRANDING_SETTINGS: settings, LOGIN_MARK_B64: base64 };
+}
+
 /** The value of a token. Throws, naming the token and its place, when it has none. */
 function valueOf(values: TokenValues, key: string, where: string): unknown {
   if (!Object.hasOwn(values, key) || values[key] === undefined) {
@@ -311,10 +361,13 @@ export function renderTemplate(source: string, values: TokenValues, file: string
 export async function render(outDir: string, options: RenderOptions = {}): Promise<void> {
   const sourceDir = options.sourceDir ?? SOURCE_DIR;
   const envDir = options.envDir ?? SITE_ENV_DIR;
+  const settingsFile = options.settingsFile ?? BRANDING_SETTINGS_FILE;
+  const markFile = options.markFile ?? LOGIN_MARK_FILE;
   const shared = readSharedEnv(envDir);
   const sources = await Promise.all(TEMPLATE_NAMES.map((name) => readFile(join(sourceDir, `${name}.yaml`), 'utf8')));
+  const branding = brandingValues(await readFile(settingsFile, 'utf8'), settingsFile, await readFile(markFile), markFile);
   const rendered = SITE_ENV_NAMES.map((envName) => {
-    const values = tokenValues(readSiteEnv(envName, envDir), shared);
+    const values = { ...tokenValues(readSiteEnv(envName, envDir), shared), ...branding };
     const files = TEMPLATE_NAMES.map((name, index) => ({
       name,
       text: renderTemplate(sources[index] as string, values, `${envName}: ${name}.yaml`),

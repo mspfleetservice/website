@@ -175,6 +175,7 @@ Every Astro script sets `ASTRO_TELEMETRY_DISABLED=1`, so Astro sends no usage da
 | `infra/*.yaml` | The five stack templates, with `@@KEY@@` render tokens. |
 | `infra/lib/render.ts`, `infra/render.ts` | The render and its command. |
 | `infra/stack-policy.json` | The stack policy of `site-app`. |
+| `infra/branding/` | The settings of the sign-in pages, and the read of Cognito's defaults they are copied from. |
 | `infra/test/` | The template and render tests, and their fixture environments. |
 | `test/` | The tests of the built pages, the libraries, the page scripts and the single source; `test/global-setup.ts` makes the builds they read. |
 | `e2e/` | The browser tests, one folder per application, their fixtures (a fake API among them) and `serve.mjs`, which answers as Amplify does. |
@@ -273,7 +274,9 @@ Each account has five CloudFormation stacks in `us-east-1`. The templates in `in
 
 **The Amplify apps.** Each is a manual-deploy app with no Git provider, no build settings and no environment variables, deployed from one ZIP. Each answers a path with no file with its `/404.html` and status 404. The site also has the 301 rules of the old app paths, and in msp-prod the 301 from `www`. Every answer carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: strict-origin-when-cross-origin`; the apps always add `X-Robots-Tag: noindex`, and the site adds it where the environment is not indexed. Files under `_astro/` carry `Cache-Control: public, max-age=31536000, immutable`.
 
-**The user pools.** Both are on the Essentials tier, sign in by email, allow no self sign-up, send their mail through SES from the mail domain, recover a password by verified email only, and have deletion protection. The customer pool needs passwords of at least 15 characters and has no second factor; the staff pool needs at least 8 characters and an authenticator code. A temporary password lasts 7 days. Managed login uses Cognito's provided look and words.
+**The user pools.** Both are on the Essentials tier, sign in by email, allow no self sign-up, send their mail through SES from the mail domain, recover a password by verified email only, and have deletion protection. The customer pool needs passwords of at least 15 characters and has no second factor; the staff pool needs at least 8 characters and an authenticator code. A temporary password lasts 7 days.
+
+**The sign-in pages.** Managed login keeps Cognito's words and wears the shop's look, the same on both pools. The mark `public/favicon.svg`, the site's own icon, is the form logo and the favicon. The settings are `infra/branding/settings.json`: Cognito's merged default settings, kept unchanged in `infra/branding/cognito-defaults.json` as `aws cognito-idp describe-managed-login-branding-by-client --return-merged-resources` read them for a client with Cognito's look, with only the primary button, the links and the focus ring set to the colors `DESIGN.md` names for them and the form logo switched on. The render writes both into the two branding resources of `site-app`, the mark in base64, and `infra/test/app-template.test.ts` compares the settings with the defaults key by key and measures their contrast. A change to the look is a change to `infra/branding/settings.json` together with the list of changed settings in `infra/test/app-template.test.ts` (and the token in `DESIGN.md` if it is a new one), and a key Cognito adds is copied from a new read of the defaults.
 
 **The alarms**, each to `site-alerts`, for 5 minutes at a time:
 

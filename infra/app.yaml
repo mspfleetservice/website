@@ -195,12 +195,25 @@ Resources:
         - email
         - email_verified
 
+  # The customer sign-in pages wear the shop's mark and colors (D38):
+  # Cognito's merged default settings with the shop's colors, and the site's
+  # icon as the form logo and the favicon. The words stay Cognito's.
   CustomerBranding:
     Type: AWS::Cognito::ManagedLoginBranding
     Properties:
       UserPoolId: !Ref CustomerUserPool
       ClientId: !Ref CustomerClient
-      UseCognitoProvidedValues: true
+      UseCognitoProvidedValues: false
+      Settings: @@BRANDING_SETTINGS@@
+      Assets:
+        - Category: FORM_LOGO
+          ColorMode: DYNAMIC
+          Extension: SVG
+          Bytes: @@LOGIN_MARK_B64@@
+        - Category: FAVICON_SVG
+          ColorMode: DYNAMIC
+          Extension: SVG
+          Bytes: @@LOGIN_MARK_B64@@
 
   AdminUserPool:
     Type: AWS::Cognito::UserPool
@@ -267,12 +280,23 @@ Resources:
         - email
         - email_verified
 
+  # The staff sign-in pages: the same settings and mark as the customers'.
   AdminBranding:
     Type: AWS::Cognito::ManagedLoginBranding
     Properties:
       UserPoolId: !Ref AdminUserPool
       ClientId: !Ref AdminClient
-      UseCognitoProvidedValues: true
+      UseCognitoProvidedValues: false
+      Settings: @@BRANDING_SETTINGS@@
+      Assets:
+        - Category: FORM_LOGO
+          ColorMode: DYNAMIC
+          Extension: SVG
+          Bytes: @@LOGIN_MARK_B64@@
+        - Category: FAVICON_SVG
+          ColorMode: DYNAMIC
+          Extension: SVG
+          Bytes: @@LOGIN_MARK_B64@@
 
   # The API at the root of the API host. SAM adds the functions' HttpApi
   # events to the inline definition, and the custom domain and its mapping.

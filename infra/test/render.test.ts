@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,18 @@ import { parse } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { business } from '../../src/data/business.ts';
 import { SITE_ENV_DIR, SITE_ENV_NAMES, readSharedEnv, readSiteEnv, type SiteEnvName } from '../../src/lib/site-env.ts';
-import { render, renderTemplate, SOURCE_DIR, TEMPLATE_NAMES, tokenValues, type TemplateName } from '../lib/render.ts';
+import {
+  ASSET_BASE64_LIMIT,
+  BRANDING_SETTINGS_FILE,
+  brandingValues,
+  LOGIN_MARK_FILE,
+  render,
+  renderTemplate,
+  SOURCE_DIR,
+  TEMPLATE_NAMES,
+  tokenValues,
+  type TemplateName,
+} from '../lib/render.ts';
 import { holdsWhole, loadTemplates, parseTemplate, resource, resourcesOfType, type EnvTemplates } from './cfn-yaml.ts';
 
 const scratch = await mkdtemp(join(tmpdir(), 'site-render-test-'));
@@ -136,6 +148,20 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
       new RegExp(`:environment:${envName}$`),
     );
     expect(resource(doc, 'AlertSubscription').Properties.Endpoint).toBe(env.alertEmail);
+  });
+
+  it('writes the settings of infra/branding/settings.json and the mark of public/favicon.svg into both branding resources', async () => {
+    const settings = JSON.parse(await readFile(BRANDING_SETTINGS_FILE, 'utf8'));
+    const mark = await readFile(LOGIN_MARK_FILE);
+    for (const id of ['CustomerBranding', 'AdminBranding']) {
+      const { Settings, Assets } = resource(app(), id).Properties;
+      expect(Settings, id).toEqual(settings);
+      expect(Assets, id).toHaveLength(2);
+      for (const asset of Assets) {
+        expect(Buffer.from(asset.Bytes, 'base64'), `${id} ${asset.Category}`).toEqual(mark);
+        expect(asset.Bytes, `${id} ${asset.Category}`).toBe(mark.toString('base64'));
+      }
+    }
   });
 
   it('leaves no token and no value of the other environment', () => {
@@ -367,6 +393,46 @@ describe('render errors', () => {
     );
   });
 
+  it('fails on branding settings that are not a JSON object, naming the file, and writes nothing', async () => {
+    const { outDir, ...options } = await fixture({});
+    const settingsFile = join(options.sourceDir, 'settings.json');
+    await writeFile(settingsFile, '["not", "an", "object"]\n');
+    await expect(render(outDir, { ...options, settingsFile })).rejects.toThrow(
+      `${settingsFile}: the branding settings must be a JSON object`,
+    );
+    expect(existsSync(outDir)).toBe(false);
+    const mark = Uint8Array.of(60, 115, 118, 103, 47, 62);
+    for (const text of ['null', '"plain text"', '7', 'true']) {
+      expect(() => brandingValues(text, 'settings.json', mark, 'mark.svg'), text).toThrow(
+        'settings.json: the branding settings must be a JSON object',
+      );
+    }
+    expect(() => brandingValues('{"components":', 'settings.json', mark, 'mark.svg')).toThrow(
+      /^settings\.json: the branding settings are not JSON: /,
+    );
+  });
+
+  it('takes a mark of 1 to 1,000,000 base64 characters, as Cognito takes for an image, and fails on any other', async () => {
+    expect(ASSET_BASE64_LIMIT).toBe(1_000_000);
+    expect(brandingValues('{}', 'settings.json', Uint8Array.of(1), 'mark.svg')).toEqual({
+      BRANDING_SETTINGS: {},
+      LOGIN_MARK_B64: 'AQ==',
+    });
+    expect(brandingValues('{}', 'settings.json', new Uint8Array(750_000), 'mark.svg').LOGIN_MARK_B64).toHaveLength(
+      ASSET_BASE64_LIMIT,
+    );
+    expect(() => brandingValues('{}', 'settings.json', new Uint8Array(750_001), 'mark.svg')).toThrow(
+      'mark.svg: the mark is 1000004 base64 characters; Cognito takes 1 to 1000000 for an image',
+    );
+    const { outDir, ...options } = await fixture({});
+    const markFile = join(options.sourceDir, 'empty.svg');
+    await writeFile(markFile, '');
+    await expect(render(outDir, { ...options, markFile })).rejects.toThrow(
+      `${markFile}: the mark is 0 base64 characters; Cognito takes 1 to 1000000 for an image`,
+    );
+    expect(existsSync(outDir)).toBe(false);
+  });
+
   it('fails when two test recipients give the same logical ID', () => {
     const env = {
       ...readSiteEnv('msp-dev'),
@@ -429,6 +495,38 @@ describe('render output', () => {
   it('reads the five sources from infra/', () => {
     expect(relative(process.cwd(), SOURCE_DIR)).toBe('infra');
     expect(TEMPLATE_NAMES).toEqual(['bootstrap', 'identity', 'app', 'domain', 'login']);
+  });
+
+  it('reads the branding settings from infra/branding/ and the mark the site serves as its icon', () => {
+    expect(relative(process.cwd(), BRANDING_SETTINGS_FILE)).toBe(join('infra', 'branding', 'settings.json'));
+    expect(relative(process.cwd(), LOGIN_MARK_FILE)).toBe(join('public', 'favicon.svg'));
+  });
+
+  it('writes the given branding settings and mark, the same in both environments', async () => {
+    const dir = await mkdtemp(join(scratch, 'branding-'));
+    const sourceDir = join(dir, 'sources');
+    await mkdir(sourceDir);
+    for (const name of TEMPLATE_NAMES) {
+      await writeFile(join(sourceDir, `${name}.yaml`), 'Settings: @@BRANDING_SETTINGS@@\nBytes: @@LOGIN_MARK_B64@@\n');
+    }
+    const settingsFile = join(dir, 'settings.json');
+    await writeFile(settingsFile, '{\n  "components": { "form": { "lightMode": { "backgroundColor": "ffffffff" } } }\n}\n');
+    const markFile = join(dir, 'mark.svg');
+    const mark = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><rect width="2" height="2"/></svg>';
+    await writeFile(markFile, mark);
+    const outDir = join(dir, 'out');
+    await render(outDir, { sourceDir, settingsFile, markFile });
+
+    const expected =
+      'Settings: {"components":{"form":{"lightMode":{"backgroundColor":"ffffffff"}}}}\n' +
+      `Bytes: "${Buffer.from(mark).toString('base64')}"\n`;
+    for (const envName of SITE_ENV_NAMES) {
+      for (const name of TEMPLATE_NAMES) {
+        const text = await readFile(join(outDir, envName, `${name}.yaml`), 'utf8');
+        expect(text, `${envName} ${name}`).toBe(expected);
+        expect(Buffer.from(parseTemplate(text).Bytes, 'base64').toString('utf8')).toBe(mark);
+      }
+    }
   });
 
   it('builds the custom headers of section 8.4 as Amplify custom-header YAML', () => {

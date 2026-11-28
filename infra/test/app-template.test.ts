@@ -1,0 +1,549 @@
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CONFIG_VARIABLES, readConfig } from '../../api/src/config.ts';
+import { routes } from '../../api/src/routes.ts';
+import { SITE_ENV_NAMES, readSharedEnv, type SiteEnvName } from '../../src/lib/site-env.ts';
+import { TEMPLATE_NAMES } from '../lib/render.ts';
+import {
+  identityStatements,
+  list,
+  loadTemplates,
+  resolveSubs,
+  resource,
+  resources,
+  resourcesOfType,
+  statementsOf,
+  type EnvTemplates,
+  type Json,
+} from './cfn-yaml.ts';
+
+let rendered: Record<SiteEnvName, EnvTemplates>;
+beforeAll(async () => {
+  rendered = await loadTemplates();
+});
+
+const { region } = readSharedEnv();
+const stackPolicy = JSON.parse(readFileSync(new URL('../stack-policy.json', import.meta.url), 'utf8'));
+const ALERT_TOPIC = { 'Fn::ImportValue': 'site-bootstrap-AlertTopicArn' };
+const FUNCTIONS = {
+  AuthFunction: { name: 'auth', role: 'AuthRole', logGroup: 'AuthLogGroup' },
+  CustomerFunction: { name: 'customer', role: 'CustomerRole', logGroup: 'CustomerLogGroup' },
+  AdminFunction: { name: 'admin', role: 'AdminRole', logGroup: 'AdminLogGroup' },
+} as const;
+const WRITE_ACTIONS = ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'];
+const TABLE_ARN = { 'Fn::Sub': 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}' };
+const INDEX_ARN = { 'Fn::Sub': 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}/index/gsi1' };
+
+/** The partitions a DynamoDB statement names through dynamodb:LeadingKeys. */
+const leadingKeys = (statement: { condition: Json }): string[] =>
+  list<string>(statement.condition?.['ForAllValues:StringLike']?.['dynamodb:LeadingKeys']);
+
+/** Each of the actions on each of the partitions, as "action partition" pairs. */
+const pairs = (actions: string[], partitions: string[]): string[] =>
+  actions.flatMap((action) => partitions.map((partition) => `dynamodb:${action} ${partition}`));
+
+/** The item access of section 8.4, as "action partition" pairs; "index/gsi1" is the Query on the index. */
+const ITEM_ACCESS: Record<string, string[]> = {
+  AuthRole: [
+    ...pairs(['GetItem'], ['SESSION#*', 'LOGINSTATE#*', 'LOGIN#*', 'CUSTOMER#*', 'ADMIN#*']),
+    ...pairs(['PutItem', 'UpdateItem', 'DeleteItem'], ['SESSION#*', 'LOGINSTATE#*']),
+  ],
+  CustomerRole: [
+    ...pairs(['GetItem'], ['CUSTOMER#*', 'SESSION#*']),
+    ...pairs(['Query'], ['CUSTOMER#*']),
+    ...pairs(['UpdateItem', 'DeleteItem'], ['SESSION#*']),
+  ],
+  AdminRole: [
+    ...pairs(['GetItem'], ['CUSTOMER#*', 'SESSION#*', 'ADMIN#*']),
+    ...pairs(['Query'], ['CUSTOMER#*']),
+    ...pairs(['PutItem'], ['CUSTOMER#*', 'LOGIN#*']),
+    ...pairs(['UpdateItem', 'DeleteItem'], ['CUSTOMER#*', 'SESSION#*']),
+    ...pairs(['Query'], ['index/gsi1']),
+  ],
+};
+
+const same = (a: Json, b: Json): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
+  const doc = () => rendered[envName].templates.app.doc;
+  const env = () => rendered[envName].env;
+  const props = (id: string) => resource(doc(), id).Properties;
+
+  it('is a SAM template without parameters', () => {
+    expect(doc().Transform).toBe('AWS::Serverless-2016-10-31');
+    expect(doc().Parameters).toBeUndefined();
+  });
+
+  it('gives the functions exactly the variables api/src/config.ts reads, and they pass its checks', () => {
+    const globals = doc().Globals.Function;
+    expect(globals).toMatchObject({ Runtime: 'nodejs24.x', Architectures: ['arm64'], MemorySize: 512, Timeout: 10 });
+    const variables = globals.Environment.Variables;
+    expect(Object.keys(variables).sort()).toEqual(CONFIG_VARIABLES.filter((name) => name !== 'AWS_REGION').sort());
+    expect(variables).toMatchObject({
+      TABLE_NAME: 'site-data',
+      RECEIPTS_BUCKET: { 'Fn::Sub': 'site-receipts-${AWS::AccountId}' },
+      SITE_ORIGIN: `https://${env().siteDomain}`,
+      API_ORIGIN: `https://${env().apiDomain}`,
+      CUSTOMER_POOL_ID: { Ref: 'CustomerUserPool' },
+      CUSTOMER_CLIENT_ID: { Ref: 'CustomerClient' },
+      CUSTOMER_LOGIN_DOMAIN: `${env().customerLoginPrefix}.auth.${region}.amazoncognito.com`,
+      ADMIN_POOL_ID: { Ref: 'AdminUserPool' },
+      ADMIN_CLIENT_ID: { Ref: 'AdminClient' },
+      ADMIN_LOGIN_DOMAIN: `${env().adminLoginPrefix}.auth.${region}.amazoncognito.com`,
+    });
+    const deployed: Record<string, string> = { AWS_REGION: region };
+    for (const [name, value] of Object.entries<Json>(variables)) {
+      if (value?.Ref?.endsWith('UserPool')) deployed[name] = `${region}_ExAmPlE`;
+      else if (value?.Ref?.endsWith('Client')) deployed[name] = '1example23456789';
+      else deployed[name] = resolveSubs(value, doc(), env().accountId, region);
+    }
+    const config = readConfig(deployed);
+    expect(config.receiptsBucket).toBe(`site-receipts-${env().accountId}`);
+    expect(config.customer.loginDomain).toBe(`${env().customerLoginPrefix}.auth.${region}.amazoncognito.com`);
+  });
+
+  it('sets up both user pools as section 8.4 says', () => {
+    const customer = props('CustomerUserPool');
+    const admin = props('AdminUserPool');
+    for (const pool of [customer, admin]) {
+      expect(pool.UserPoolTier).toBe('ESSENTIALS');
+      expect(pool.UsernameAttributes).toEqual(['email']);
+      expect(pool.UsernameConfiguration).toEqual({ CaseSensitive: false });
+      expect(pool.AdminCreateUserConfig.AllowAdminCreateUserOnly).toBe(true);
+      expect(pool.AccountRecoverySetting).toEqual({ RecoveryMechanisms: [{ Name: 'verified_email', Priority: 1 }] });
+      expect(pool.EmailConfiguration).toMatchObject({
+        EmailSendingAccount: 'DEVELOPER',
+        SourceArn: { 'Fn::ImportValue': 'site-identity-EmailIdentityArn' },
+      });
+      expect(pool.DeletionProtection).toBe('ACTIVE');
+    }
+    expect(customer.UserPoolName).toBe('site-customers');
+    expect(admin.UserPoolName).toBe('site-admins');
+    expect(customer.MfaConfiguration).toBe('OFF');
+    expect(customer.EnabledMfas).toBeUndefined();
+    expect(admin.MfaConfiguration).toBe('ON');
+    expect(admin.EnabledMfas).toEqual(['SOFTWARE_TOKEN_MFA']);
+    const noRules = { RequireLowercase: false, RequireNumbers: false, RequireSymbols: false, RequireUppercase: false };
+    expect(customer.Policies.PasswordPolicy).toEqual({ MinimumLength: 15, ...noRules, TemporaryPasswordValidityDays: 7 });
+    expect(admin.Policies.PasswordPolicy).toEqual({ MinimumLength: 8, ...noRules, TemporaryPasswordValidityDays: 7 });
+  });
+
+  it('gives each pool its login domain, confidential client and branding', () => {
+    for (const [kind, prefix] of [
+      ['Customer', env().customerLoginPrefix],
+      ['Admin', env().adminLoginPrefix],
+    ] as const) {
+      const pool = { Ref: `${kind}UserPool` };
+      expect(props(`${kind}UserPoolDomain`)).toEqual({ UserPoolId: pool, Domain: prefix, ManagedLoginVersion: 2 });
+      // Every property, so any added one fails: the access and ID tokens keep
+      // their 60-minute default, and the client has no name.
+      expect(props(`${kind}Client`)).toEqual({
+        UserPoolId: pool,
+        GenerateSecret: true,
+        AllowedOAuthFlowsUserPoolClient: true,
+        AllowedOAuthFlows: ['code'],
+        AllowedOAuthScopes: ['openid', 'email'],
+        SupportedIdentityProviders: ['COGNITO'],
+        CallbackURLs: [`https://${env().apiDomain}/api/auth/${kind.toLowerCase()}/callback`],
+        LogoutURLs: [`https://${env().siteDomain}/signed-out/`, `https://${env().siteDomain}/signed-out/no-access/`],
+        ExplicitAuthFlows: ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+        PreventUserExistenceErrors: 'ENABLED',
+        EnableTokenRevocation: true,
+        RefreshTokenValidity: 60,
+        TokenValidityUnits: { RefreshToken: 'minutes' },
+        ReadAttributes: ['email', 'email_verified'],
+      });
+      expect(props(`${kind}Branding`)).toEqual({
+        UserPoolId: pool,
+        ClientId: { Ref: `${kind}Client` },
+        UseCognitoProvidedValues: true,
+      });
+    }
+  });
+
+  it('keeps the table of section 3.1', () => {
+    const table = props('Table');
+    // Every property, so any added one (a stream, a second index) fails.
+    expect(table).toEqual({
+      TableName: 'site-data',
+      BillingMode: 'PAY_PER_REQUEST',
+      AttributeDefinitions: expect.any(Array),
+      KeySchema: [
+        { AttributeName: 'pk', KeyType: 'HASH' },
+        { AttributeName: 'sk', KeyType: 'RANGE' },
+      ],
+      GlobalSecondaryIndexes: [
+        {
+          IndexName: 'gsi1',
+          KeySchema: [
+            { AttributeName: 'gsi1pk', KeyType: 'HASH' },
+            { AttributeName: 'gsi1sk', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'ALL' },
+        },
+      ],
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+      DeletionProtectionEnabled: true,
+      TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+    });
+    const byName = (a: Json, b: Json) => String(a.AttributeName).localeCompare(String(b.AttributeName));
+    expect([...table.AttributeDefinitions].sort(byName)).toEqual(
+      ['gsi1pk', 'gsi1sk', 'pk', 'sk'].map((name) => ({ AttributeName: name, AttributeType: 'S' })),
+    );
+  });
+
+  it('keeps the receipts bucket of section 3.2: private, versioned, old versions expire, no CORS', () => {
+    const bucket = props('ReceiptsBucket');
+    expect(bucket.BucketName).toEqual({ 'Fn::Sub': 'site-receipts-${AWS::AccountId}' });
+    expect(bucket.PublicAccessBlockConfiguration).toEqual({
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    });
+    expect(bucket.OwnershipControls).toEqual({ Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] });
+    expect(bucket.BucketEncryption.ServerSideEncryptionConfiguration).toEqual([
+      { ServerSideEncryptionByDefault: { SSEAlgorithm: 'AES256' } },
+    ]);
+    expect(bucket.VersioningConfiguration).toEqual({ Status: 'Enabled' });
+    expect(bucket.LifecycleConfiguration.Rules).toEqual([
+      {
+        Id: 'receipts-old-versions',
+        Status: 'Enabled',
+        Prefix: 'receipts/',
+        NoncurrentVersionExpiration: { NoncurrentDays: 30 },
+        ExpiredObjectDeleteMarker: true,
+      },
+    ]);
+    expect(bucket.CorsConfiguration).toBeUndefined();
+
+    const policy = props('ReceiptsBucketPolicy');
+    expect(policy.Bucket).toEqual({ Ref: 'ReceiptsBucket' });
+    const [plainHttp, oldSignatures, ...rest] = statementsOf(policy.PolicyDocument);
+    expect(rest).toEqual([]);
+    expect(plainHttp?.raw).toMatchObject({
+      Effect: 'Deny',
+      Principal: '*',
+      Action: 's3:*',
+      Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+    });
+    expect(plainHttp?.resources).toEqual([
+      { 'Fn::Sub': 'arn:aws:s3:::${ReceiptsBucket}' },
+      { 'Fn::Sub': 'arn:aws:s3:::${ReceiptsBucket}/*' },
+    ]);
+    expect(oldSignatures?.raw).toMatchObject({
+      Effect: 'Deny',
+      Principal: '*',
+      Action: 's3:*',
+      Resource: { 'Fn::Sub': 'arn:aws:s3:::${ReceiptsBucket}/*' },
+      Condition: { NumericGreaterThan: { 's3:signatureAge': 600000 } },
+    });
+  });
+
+  it('retains the data, and the stack policy names resources that exist', () => {
+    for (const id of ['Table', 'ReceiptsBucket', 'CustomerUserPool', 'AdminUserPool']) {
+      expect(resource(doc(), id), id).toMatchObject({ DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' });
+    }
+    const [allow, deny, ...rest] = stackPolicy.Statement;
+    expect(rest).toEqual([]);
+    expect(allow).toEqual({ Effect: 'Allow', Action: 'Update:*', Principal: '*', Resource: '*' });
+    expect(deny).toMatchObject({ Effect: 'Deny', Action: ['Update:Replace', 'Update:Delete'], Principal: '*' });
+    const ids = deny.Resource.map((name: string) => name.replace(/^LogicalResourceId\//, ''));
+    expect(ids).toEqual(['Table', 'ReceiptsBucket', 'CustomerUserPool', 'AdminUserPool']);
+    for (const id of ids) expect(doc().Resources[id], id).toBeDefined();
+  });
+
+  it('serves the API on its own host only, with CORS for the site origin and the throttles', () => {
+    const api = props('HttpApi');
+    expect(resource(doc(), 'HttpApi').Type).toBe('AWS::Serverless::HttpApi');
+    expect(api.DefinitionBody).toEqual({ openapi: '3.0.1', info: { title: 'site-app', version: '1' }, paths: {} });
+    expect(api.DisableExecuteApiEndpoint).toBe(true);
+    expect(api.CorsConfiguration).toEqual({
+      AllowOrigins: [`https://${env().siteDomain}`],
+      AllowCredentials: true,
+      AllowHeaders: ['x-portal-request', 'content-type'],
+      AllowMethods: ['GET', 'POST', 'DELETE'],
+      MaxAge: 600,
+    });
+    expect(api.Domain).toEqual({
+      DomainName: env().apiDomain,
+      CertificateArn: { 'Fn::ImportValue': 'site-identity-CertificateArn' },
+      EndpointConfiguration: 'REGIONAL',
+      SecurityPolicy: 'TLS_1_2',
+    });
+    expect(api.DefaultRouteSettings).toEqual({ ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 });
+    expect(api.RouteSettings).toEqual({
+      'POST /api/admin/customers/{customerId}/receipts': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+    });
+  });
+
+  it('hosts the site on an Amplify app with no Git provider, the rules and the headers of section 8.4', () => {
+    const app = props('AmplifyApp');
+    const notFound = { Source: '/<*>', Target: '/404.html', Status: '404' };
+    // Every property, so any added one fails: no Repository, AccessToken or
+    // OauthToken (no Git provider), no BasicAuthConfig, no build settings, no
+    // environment variables, no service role and no automatic branches.
+    expect(app).toEqual({
+      Name: 'site',
+      Platform: 'WEB',
+      CustomRules:
+        envName === 'msp-prod'
+          ? [{ Source: 'https://www.mspfleetservice.com', Target: 'https://mspfleetservice.com', Status: '301' }, notFound]
+          : [notFound],
+      CustomHeaders: expect.any(String),
+    });
+    const header = (key: string, value: string) => ({ key, value });
+    expect(parse(app.CustomHeaders)).toEqual({
+      customHeaders: [
+        {
+          pattern: '**',
+          headers: [
+            header('Strict-Transport-Security', 'max-age=31536000'),
+            header('X-Content-Type-Options', 'nosniff'),
+            header('X-Frame-Options', 'DENY'),
+            header('Content-Security-Policy', "frame-ancestors 'none'"),
+            header('Referrer-Policy', 'strict-origin-when-cross-origin'),
+            ...(envName === 'msp-dev' ? [header('X-Robots-Tag', 'noindex')] : []),
+          ],
+        },
+        { pattern: '_astro/**', headers: [header('Cache-Control', 'public, max-age=31536000, immutable')] },
+      ],
+    });
+    expect(props('AmplifyBranch')).toEqual({
+      AppId: { 'Fn::GetAtt': ['AmplifyApp', 'AppId'] },
+      BranchName: 'main',
+      Stage: 'PRODUCTION',
+    });
+  });
+
+  it('routes exactly the rows of api/src/routes.ts to the three functions', () => {
+    const events = Object.entries(FUNCTIONS).flatMap(([id, fn]) =>
+      Object.values<Json>(props(id).Events).map((event) => {
+        expect(event.Type).toBe('HttpApi');
+        expect(event.Properties.ApiId).toEqual({ Ref: 'HttpApi' });
+        return `${event.Properties.Method} ${event.Properties.Path} ${fn.name}`;
+      }),
+    );
+    expect(events.sort()).toEqual(routes.map((route) => `${route.method} ${route.path} ${route.function}`).sort());
+    expect(resourcesOfType(doc(), 'AWS::Serverless::Function').map(([id]) => id).sort()).toEqual(
+      Object.keys(FUNCTIONS).sort(),
+    );
+  });
+
+  it('bundles each function from api/dist with its own role and a log group that keeps 90 days', () => {
+    for (const [id, fn] of Object.entries(FUNCTIONS)) {
+      expect(props(id)).toMatchObject({
+        FunctionName: `site-app-${fn.name}`,
+        CodeUri: `../../../api/dist/${fn.name}/`,
+        Handler: 'index.handler',
+        Role: { 'Fn::GetAtt': [fn.role, 'Arn'] },
+        LoggingConfig: { LogGroup: { Ref: fn.logGroup } },
+      });
+      expect(props(fn.logGroup)).toEqual({ LogGroupName: `/aws/lambda/site-app-${fn.name}`, RetentionInDays: 90 });
+    }
+    expect(resourcesOfType(doc(), 'AWS::Logs::LogGroup')).toHaveLength(3);
+  });
+
+  it('bounds each function role and scopes each statement to the stack resources', () => {
+    // No separate policy resource attaches more to a role: the three roles are the only IAM resources.
+    expect(
+      resources(doc())
+        .filter(([, res]) => String(res.Type).startsWith('AWS::IAM::'))
+        .map(([id]) => id)
+        .sort(),
+    ).toEqual(Object.values(FUNCTIONS).map((fn) => fn.role).sort());
+    const boundary = identityStatements(resource(rendered[envName].templates.bootstrap.doc, 'AppBoundary'));
+    const bounded = new Set(boundary.flatMap((statement) => statement.actions));
+    for (const [, fn] of Object.entries(FUNCTIONS)) {
+      const role = resource(doc(), fn.role);
+      expect(role.Properties.RoleName).toBe(`site-app-${fn.name}-role`);
+      expect(role.Properties.PermissionsBoundary).toEqual({
+        'Fn::Sub': 'arn:aws:iam::${AWS::AccountId}:policy/site-app-boundary',
+      });
+      expect(role.Properties.AssumeRolePolicyDocument.Statement).toEqual([
+        { Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' },
+      ]);
+      expect(role.Properties.Policies).toHaveLength(1);
+      // The one inline policy is all a role holds: a managed policy would add to it.
+      expect(Object.keys(role.Properties).sort(), fn.role).toEqual([
+        'AssumeRolePolicyDocument',
+        'PermissionsBoundary',
+        'Policies',
+        'RoleName',
+      ]);
+      for (const statement of identityStatements(role)) {
+        // Only Action and Resource name what a statement grants: a NotAction
+        // or NotResource statement grants all but its list, which the other
+        // checks here and below read as granting nothing.
+        expect(
+          Object.keys(statement.raw).filter((key) => !['Sid', 'Effect', 'Action', 'Resource', 'Condition'].includes(key)),
+          `${fn.role} ${statement.sid}`,
+        ).toEqual([]);
+        expect(statement.effect).toBe('Allow');
+        for (const target of statement.resources) expect(target, fn.role).not.toBe('*');
+        for (const action of statement.actions) expect(bounded.has(action), `${fn.role} ${action}`).toBe(true);
+        expect(statement.actions).not.toContain('s3:DeleteObjectVersion');
+        expect(statement.actions).not.toContain('s3:ListBucket');
+      }
+      const logs = identityStatements(role).filter((statement) => statement.actions.some((a) => a.startsWith('logs:')));
+      expect(logs.map((statement) => [statement.actions, statement.resources])).toEqual([
+        [
+          ['logs:CreateLogStream', 'logs:PutLogEvents'],
+          [{ 'Fn::Sub': `arn:aws:logs:\${AWS::Region}:\${AWS::AccountId}:log-group:\${${fn.logGroup}}:*` }],
+        ],
+      ]);
+    }
+  });
+
+  it('names the partitions of every DynamoDB statement but the one index Query', () => {
+    const unconditioned: string[] = [];
+    for (const [, fn] of Object.entries(FUNCTIONS)) {
+      for (const statement of identityStatements(resource(doc(), fn.role))) {
+        if (!statement.actions.some((action) => action.startsWith('dynamodb:'))) continue;
+        if (statement.resources.length === 1 && same(statement.resources[0], INDEX_ARN)) {
+          expect(statement.actions).toEqual(['dynamodb:Query']);
+          expect(statement.condition).toBeUndefined();
+          unconditioned.push(fn.name);
+          continue;
+        }
+        expect(statement.resources).toEqual([TABLE_ARN]);
+        expect(leadingKeys(statement).length, `${fn.role} ${statement.sid}`).toBeGreaterThan(0);
+        expect(statement.condition.Null).toEqual({ 'dynamodb:LeadingKeys': 'false' });
+      }
+    }
+    expect(unconditioned).toEqual(['admin']);
+  });
+
+  it('gives each role exactly the item actions on exactly the partitions of section 8.4', () => {
+    // Each DynamoDB action of each Allow statement, paired with each
+    // partition its LeadingKeys name, or "index/gsi1" for the index ARN. A
+    // table statement without LeadingKeys, any other resource, or a
+    // statement with NotAction or NotResource gives a pair that section 8.4
+    // never lists, so it fails too.
+    const access = (role: string): string[] =>
+      identityStatements(resource(doc(), role))
+        .filter((statement) => statement.effect === 'Allow')
+        .flatMap((statement) => {
+          const inverted = ['NotAction', 'NotResource'].filter((key) => key in statement.raw);
+          if (inverted.length > 0) return [`${inverted.join('+')} ${statement.sid}`];
+          const actions = statement.actions.filter((action) => action.toLowerCase().startsWith('dynamodb:'));
+          const partitions = statement.resources.flatMap((target): string[] => {
+            if (same(target, INDEX_ARN)) return ['index/gsi1'];
+            if (!same(target, TABLE_ARN)) return [JSON.stringify(target)];
+            const keys = leadingKeys(statement);
+            return keys.length > 0 ? keys : ['(any partition)'];
+          });
+          return actions.flatMap((action) => partitions.map((partition) => `${action} ${partition}`));
+        })
+        .sort();
+    for (const [role, expected] of Object.entries(ITEM_ACCESS)) {
+      expect(access(role), role).toEqual([...expected].sort());
+    }
+  });
+
+  it('lets each role write only its own partitions, and none write ADMIN# items', () => {
+    const writes = (role: string): string[] =>
+      identityStatements(resource(doc(), role))
+        .filter((statement) => statement.actions.some((action) => WRITE_ACTIONS.includes(action)))
+        .flatMap(leadingKeys);
+    expect(new Set(writes('AuthRole'))).toEqual(new Set(['SESSION#*', 'LOGINSTATE#*']));
+    expect(new Set(writes('CustomerRole'))).toEqual(new Set(['SESSION#*']));
+    expect(new Set(writes('AdminRole'))).toEqual(new Set(['CUSTOMER#*', 'LOGIN#*', 'SESSION#*']));
+    for (const role of ['AuthRole', 'CustomerRole', 'AdminRole']) {
+      expect(writes(role).some((key) => key.startsWith('ADMIN#')), role).toBe(false);
+    }
+  });
+
+  it('gives the user pool and receipt actions only where section 8.4 does', () => {
+    const actionsOn = (role: string, prefix: string) =>
+      identityStatements(resource(doc(), role))
+        .filter((statement) => statement.actions.some((action) => action.startsWith(prefix)))
+        .map((statement) => [statement.actions.sort(), statement.resources]);
+    const receipts = [{ 'Fn::Sub': 'arn:aws:s3:::${ReceiptsBucket}/receipts/*' }];
+    const customerPool = { 'Fn::GetAtt': ['CustomerUserPool', 'Arn'] };
+    const adminPool = { 'Fn::GetAtt': ['AdminUserPool', 'Arn'] };
+    expect(actionsOn('AuthRole', 'cognito-idp:')).toEqual([[['cognito-idp:DescribeUserPoolClient'], [customerPool, adminPool]]]);
+    expect(actionsOn('AuthRole', 's3:')).toEqual([]);
+    expect(actionsOn('CustomerRole', 'cognito-idp:')).toEqual([]);
+    expect(actionsOn('CustomerRole', 's3:')).toEqual([[['s3:GetObject'], receipts]]);
+    expect(actionsOn('AdminRole', 'cognito-idp:')).toEqual([
+      [
+        [
+          'cognito-idp:AdminCreateUser',
+          'cognito-idp:AdminDeleteUser',
+          'cognito-idp:AdminDisableUser',
+          'cognito-idp:AdminEnableUser',
+          'cognito-idp:ListUsers',
+        ],
+        [customerPool],
+      ],
+    ]);
+    expect(actionsOn('AdminRole', 's3:')).toEqual([[['s3:DeleteObject', 's3:GetObject', 's3:PutObject'], receipts]]);
+  });
+
+  it('raises the four alarms of section 8.4 on the alert topic', () => {
+    const alarms = Object.fromEntries(
+      resourcesOfType(doc(), 'AWS::CloudWatch::Alarm').map(([, alarm]) => [alarm.Properties.AlarmName, alarm.Properties]),
+    );
+    const common = {
+      Statistic: 'Sum',
+      Period: 300,
+      EvaluationPeriods: 1,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      TreatMissingData: 'notBreaching',
+      AlarmActions: [ALERT_TOPIC],
+      OKActions: [ALERT_TOPIC],
+    };
+    const api = [{ Name: 'ApiId', Value: { Ref: 'HttpApi' } }];
+    expect(alarms).toEqual({
+      'site-app-server-errors': { ...common, AlarmName: 'site-app-server-errors', Namespace: 'SiteApp', MetricName: 'ServerErrors', Threshold: 1 },
+      'site-app-api-5xx': {
+        ...common,
+        AlarmName: 'site-app-api-5xx',
+        Namespace: 'AWS/ApiGateway',
+        MetricName: '5xx',
+        Dimensions: api,
+        Threshold: 1,
+      },
+      'site-app-api-flood': {
+        ...common,
+        AlarmName: 'site-app-api-flood',
+        Namespace: 'AWS/ApiGateway',
+        MetricName: 'Count',
+        Dimensions: api,
+        Threshold: 300,
+      },
+      'site-app-site-bytes': {
+        ...common,
+        AlarmName: 'site-app-site-bytes',
+        Namespace: 'AWS/AmplifyHosting',
+        MetricName: 'BytesDownloaded',
+        Dimensions: [{ Name: 'App', Value: { 'Fn::GetAtt': ['AmplifyApp', 'AppId'] } }],
+        Threshold: 100000000,
+      },
+    });
+  });
+
+  it('exports the app ID and outputs what section 8.4 lists', () => {
+    expect(doc().Outputs).toEqual({
+      AppId: { Value: { 'Fn::GetAtt': ['AmplifyApp', 'AppId'] }, Export: { Name: 'site-app-AppId' } },
+      DefaultDomain: { Value: { 'Fn::GetAtt': ['AmplifyApp', 'DefaultDomain'] } },
+      CustomerUserPoolId: { Value: { Ref: 'CustomerUserPool' } },
+      AdminUserPoolId: { Value: { Ref: 'AdminUserPool' } },
+      HttpApiId: { Value: { Ref: 'HttpApi' } },
+    });
+  });
+});
+
+describe('every template', () => {
+  it('has no CloudFront, WAF or Budgets resource', () => {
+    for (const envName of SITE_ENV_NAMES) {
+      for (const name of TEMPLATE_NAMES) {
+        for (const [id, res] of resources(rendered[envName].templates[name].doc)) {
+          expect(res.Type, `${envName} ${name} ${id}`).not.toMatch(/^AWS::(CloudFront|WAFv2|Budgets)::/);
+        }
+      }
+    }
+  });
+});

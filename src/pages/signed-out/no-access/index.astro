@@ -1,0 +1,18 @@
+---
+/**
+ * /signed-out/no-access/, where a sign-in ends that has no active customer
+ * or administrator behind it (sections 4.4 and 6.7 of the portal
+ * specification). It has no script of its own.
+ */
+import { business } from '../../../data/business';
+import PrivatePage from '../../../layouts/PrivatePage.astro';
+import { telHref } from '../../../lib/links';
+---
+<PrivatePage title={`No access | ${business.name}`}>
+  <h1 id="page-title" class="display section-title">This login cannot open any receipts.</h1>
+  <p class="lede">It may be turned off. Call {business.name} at <a class="text-link tel" href={telHref(business.phone.e164)}>{business.phone.display}</a>.</p>
+  <ul class="link-list" role="list">
+    <li><a class="text-link" href="/portal/">Sign in to see your receipts</a></li>
+    <li><a class="text-link" href="/admin/">Shop staff sign in</a></li>
+  </ul>
+</PrivatePage>

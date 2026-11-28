@@ -14,6 +14,7 @@ import '../styles/site.css';
 import archivo from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
+import MenuScript from '../components/MenuScript.astro';
 import { noJsScript } from '../scripts/no-js.mjs';
 
 interface Props {
@@ -46,8 +47,6 @@ const { title, description, canonical, jsonLd, linkBase } = Astro.props;
     <Header linkBase={linkBase} />
     <main id="main"><slot /></main>
     <Footer linkBase={linkBase} />
-    <script>
-      import '../scripts/entry/menu';
-    </script>
+    <MenuScript />
   </body>
 </html>

@@ -1,0 +1,39 @@
+# The site-identity stack (section 8.3 of the portal specification), made by
+# hand in each account before site-app: the one certificate of the site and API
+# hosts, and the mail domain the user pools send from. A source with render
+# tokens: `pnpm render` writes the deployable copy of each environment to
+# infra/build/<env>/identity.yaml.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The certificate of the site and API hosts, and the mail domain.
+
+Resources:
+  # No wildcard, so the two environments' certificates never overlap. Each
+  # name gets its own DNS validation record.
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: @@CERTIFICATE_DOMAIN_NAME@@
+      SubjectAlternativeNames: @@CERTIFICATE_ALTERNATIVE_NAMES@@
+      ValidationMethod: DNS
+
+  # The sender domain of the invitations, signed with Easy DKIM.
+  MailDomainIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: @@MAIL_DOMAIN@@
+      DkimSigningAttributes:
+        NextSigningKeyLength: RSA_2048_BIT
+
+  # The addresses SES may send to while the account is in the sandbox, one
+  # identity each. Only the test environment lists any; production has none.
+  @@SES_TEST_RECIPIENTS@@
+
+Outputs:
+  CertificateArn:
+    Value: !Ref Certificate
+    Export:
+      Name: site-identity-CertificateArn
+  EmailIdentityArn:
+    Value: !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${MailDomainIdentity}
+    Export:
+      Name: site-identity-EmailIdentityArn

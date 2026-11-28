@@ -33,13 +33,27 @@ describe('formatDate', () => {
 
 describe('formatSize', () => {
   it('writes megabytes of 1,000,000 bytes with at most one decimal place', () => {
+    expect(formatSize(1_000_000)).toBe('1 MB');
     expect(formatSize(1_234_567)).toBe('1.2 MB');
     expect(formatSize(1_250_000)).toBe('1.3 MB');
     expect(formatSize(3_960_000)).toBe('4 MB');
     expect(formatSize(4_000_000)).toBe('4 MB');
-    expect(formatSize(940_000)).toBe('0.9 MB');
-    expect(formatSize(950_000)).toBe('1 MB');
     expect(formatSize(12_345_678)).toBe('12.3 MB');
+  });
+
+  it('writes whole kilobytes of 1,000 bytes below a megabyte, and never zero', () => {
+    expect(formatSize(1)).toBe('1 kB');
+    expect(formatSize(499)).toBe('1 kB');
+    expect(formatSize(1_500)).toBe('2 kB');
+    expect(formatSize(30_400)).toBe('30 kB');
+    expect(formatSize(213_000)).toBe('213 kB');
+    expect(formatSize(940_000)).toBe('940 kB');
+    expect(formatSize(999_499)).toBe('999 kB');
+  });
+
+  it('moves to megabytes where the kilobytes would round to 1,000', () => {
+    expect(formatSize(999_500)).toBe('1 MB');
+    expect(formatSize(999_999)).toBe('1 MB');
   });
 
   it('groups thousands as en-US does', () => {

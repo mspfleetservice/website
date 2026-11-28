@@ -1,0 +1,63 @@
+---
+/**
+ * /admin/, the customer list and "Add customer" (section 6.5 of the portal
+ * specification). src/scripts/admin.ts fills it: the session line, the
+ * notices, one table row per customer, "Try again" and the form's results.
+ * The notices follow the list, so a result of the form shows next to it; while
+ * the list is hidden they sit under the heading. Without JavaScript the form,
+ * which only a script can send, is left out.
+ */
+import { business } from '../../data/business';
+import PrivatePage from '../../layouts/PrivatePage.astro';
+---
+<PrivatePage title={`Customers | ${business.name}`} script="admin" signedIn>
+  <h1 id="page-title" class="display section-title">Customers</h1>
+  <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
+  <div id="customers" class="block" hidden>
+    <p id="customers-empty" class="empty" hidden>No customers yet. Add the first one below.</p>
+    <div class="table-scroll">
+      <table id="customers-table" class="customer-table">
+        <caption class="visually-hidden">Customers</caption>
+        <thead>
+          <tr>
+            <th scope="col">Company</th>
+            <th scope="col">Contact</th>
+            <th scope="col">Email</th>
+            <th scope="col">Login</th>
+            <th scope="col"><span class="visually-hidden">Open</span></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+  <div id="status" class="notice" role="status"></div>
+  <div id="alert" class="notice" role="alert"></div>
+  <button id="retry" type="button" class="button button-outline-dark retry" hidden>Try again</button>
+  <div class="block needs-js">
+    <h2 class="block-title">Add customer</h2>
+    <form id="add-customer" class="form" novalidate>
+      <div class="field">
+        <label for="company-name">Company name</label>
+        <p class="field-error" id="company-name-error" hidden></p>
+        <input id="company-name" type="text" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="contact-name">Contact name</label>
+        <p class="field-error" id="contact-name-error" hidden></p>
+        <input id="contact-name" type="text" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="email">Email</label>
+        <p class="field-error" id="email-error" hidden></p>
+        <input id="email" type="email" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="field">
+        <label for="phone">Phone (optional)</label>
+        <p class="field-error" id="phone-error" hidden></p>
+        <input id="phone" type="tel" autocomplete="off" />
+      </div>
+      <button id="add-submit" type="submit" class="button button-outline-dark submit">Add customer and send invitation</button>
+    </form>
+  </div>
+</PrivatePage>

@@ -1,0 +1,19 @@
+# The site-domain stack (section 8.3 of the portal specification), made by
+# hand in each account after site-app, because it needs the Amplify app: the
+# site's own host on the app, with the certificate of site-identity. A source
+# with render tokens: `pnpm render` writes the deployable copy of each
+# environment to infra/build/<env>/domain.yaml.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The site host on the Amplify app.
+
+Resources:
+  SiteDomain:
+    Type: AWS::Amplify::Domain
+    Properties:
+      AppId: !ImportValue site-app-AppId
+      DomainName: @@SITE_DOMAIN@@
+      CertificateSettings:
+        CertificateType: CUSTOM
+        CustomCertificateArn: !ImportValue site-identity-CertificateArn
+      SubDomainSettings: @@SUBDOMAIN_SETTINGS@@
+      EnableAutoSubDomain: false

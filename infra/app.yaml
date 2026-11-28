@@ -1,0 +1,793 @@
+# The site-app stack (section 8.4 of the portal specification): the data, the
+# two user pools, the HTTP API with its three functions, the Amplify app and
+# the alarms. A source with render tokens: `pnpm render` writes the deployable
+# copy of each environment to infra/build/<env>/app.yaml. No Parameters: every
+# value that differs between the environments is rendered.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: The customer login, the receipts API and the website hosting.
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Architectures:
+      - arm64
+    MemorySize: 512
+    Timeout: 10
+    Environment:
+      Variables:
+        TABLE_NAME: site-data
+        RECEIPTS_BUCKET: !Sub site-receipts-${AWS::AccountId}
+        SITE_ORIGIN: @@SITE_ORIGIN@@
+        API_ORIGIN: @@API_ORIGIN@@
+        CUSTOMER_POOL_ID: !Ref CustomerUserPool
+        CUSTOMER_CLIENT_ID: !Ref CustomerClient
+        CUSTOMER_LOGIN_DOMAIN: @@CUSTOMER_LOGIN_DOMAIN@@
+        ADMIN_POOL_ID: !Ref AdminUserPool
+        ADMIN_CLIENT_ID: !Ref AdminClient
+        ADMIN_LOGIN_DOMAIN: @@ADMIN_LOGIN_DOMAIN@@
+
+Resources:
+  # The receipt files (section 3.2). The stack policy denies replacing or
+  # deleting it.
+  ReceiptsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub site-receipts-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: receipts-old-versions
+            Status: Enabled
+            Prefix: receipts/
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            ExpiredObjectDeleteMarker: true
+
+  ReceiptsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ReceiptsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !Sub arn:aws:s3:::${ReceiptsBucket}
+              - !Sub arn:aws:s3:::${ReceiptsBucket}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          - Sid: DenyOldSignatures
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: !Sub arn:aws:s3:::${ReceiptsBucket}/*
+            Condition:
+              NumericGreaterThan:
+                s3:signatureAge: 600000
+
+  # The one table (section 3.1). The stack policy denies replacing or
+  # deleting it.
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: site-data
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: gsi1pk
+          AttributeType: S
+        - AttributeName: gsi1sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: gsi1
+          KeySchema:
+            - AttributeName: gsi1pk
+              KeyType: HASH
+            - AttributeName: gsi1sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  CustomerUserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: site-customers
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes:
+        - email
+      UsernameConfiguration:
+        CaseSensitive: false
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: @@CUSTOMER_INVITE_SUBJECT@@
+          EmailMessage: @@CUSTOMER_INVITE_MESSAGE@@
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 15
+          RequireLowercase: false
+          RequireNumbers: false
+          RequireSymbols: false
+          RequireUppercase: false
+          TemporaryPasswordValidityDays: 7
+      MfaConfiguration: "OFF"
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      EmailConfiguration:
+        EmailSendingAccount: DEVELOPER
+        SourceArn: !ImportValue site-identity-EmailIdentityArn
+        From: @@MAIL_FROM@@
+        ReplyToEmailAddress: @@REPLY_TO@@
+      DeletionProtection: ACTIVE
+
+  CustomerUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref CustomerUserPool
+      Domain: @@CUSTOMER_LOGIN_PREFIX@@
+      ManagedLoginVersion: 2
+
+  CustomerClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref CustomerUserPool
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs: @@CUSTOMER_CALLBACK_URLS@@
+      LogoutURLs: @@CUSTOMER_LOGOUT_URLS@@
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      RefreshTokenValidity: 60
+      TokenValidityUnits:
+        RefreshToken: minutes
+      ReadAttributes:
+        - email
+        - email_verified
+
+  CustomerBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      UserPoolId: !Ref CustomerUserPool
+      ClientId: !Ref CustomerClient
+      UseCognitoProvidedValues: true
+
+  AdminUserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: site-admins
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes:
+        - email
+      UsernameConfiguration:
+        CaseSensitive: false
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: @@ADMIN_INVITE_SUBJECT@@
+          EmailMessage: @@ADMIN_INVITE_MESSAGE@@
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: false
+          RequireNumbers: false
+          RequireSymbols: false
+          RequireUppercase: false
+          TemporaryPasswordValidityDays: 7
+      MfaConfiguration: "ON"
+      EnabledMfas:
+        - SOFTWARE_TOKEN_MFA
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      EmailConfiguration:
+        EmailSendingAccount: DEVELOPER
+        SourceArn: !ImportValue site-identity-EmailIdentityArn
+        From: @@MAIL_FROM@@
+        ReplyToEmailAddress: @@REPLY_TO@@
+      DeletionProtection: ACTIVE
+
+  AdminUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref AdminUserPool
+      Domain: @@ADMIN_LOGIN_PREFIX@@
+      ManagedLoginVersion: 2
+
+  AdminClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref AdminUserPool
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs: @@ADMIN_CALLBACK_URLS@@
+      LogoutURLs: @@ADMIN_LOGOUT_URLS@@
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      RefreshTokenValidity: 60
+      TokenValidityUnits:
+        RefreshToken: minutes
+      ReadAttributes:
+        - email
+        - email_verified
+
+  AdminBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      UserPoolId: !Ref AdminUserPool
+      ClientId: !Ref AdminClient
+      UseCognitoProvidedValues: true
+
+  # The API at the root of the API host. SAM adds the functions' HttpApi
+  # events to the inline definition, and the custom domain and its mapping.
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefinitionBody:
+        openapi: "3.0.1"
+        info:
+          title: site-app
+          version: "1"
+        paths: {}
+      CorsConfiguration:
+        AllowOrigins: @@CORS_ORIGINS@@
+        AllowCredentials: true
+        AllowHeaders:
+          - x-portal-request
+          - content-type
+        AllowMethods:
+          - GET
+          - POST
+          - DELETE
+        MaxAge: 600
+      DisableExecuteApiEndpoint: true
+      Domain:
+        DomainName: @@API_DOMAIN@@
+        CertificateArn: !ImportValue site-identity-CertificateArn
+        EndpointConfiguration: REGIONAL
+        SecurityPolicy: TLS_1_2
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 10
+      RouteSettings:
+        "POST /api/admin/customers/{customerId}/receipts":
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+
+  # The functions' roles. The boundary in bootstrap.yaml caps each one. Every
+  # DynamoDB statement names the partitions it may touch through
+  # dynamodb:LeadingKeys, except the Query on the gsi1 index.
+  AuthRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: site-app-auth-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/site-app-boundary
+      Policies:
+        - PolicyName: site-app-auth
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadLoginItems
+                Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - SESSION#*
+                      - LOGINSTATE#*
+                      - LOGIN#*
+                      - CUSTOMER#*
+                      - ADMIN#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: WriteSessionsAndLoginStates
+                Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - SESSION#*
+                      - LOGINSTATE#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: ReadAppClients
+                Effect: Allow
+                Action: cognito-idp:DescribeUserPoolClient
+                Resource:
+                  - !GetAtt CustomerUserPool.Arn
+                  - !GetAtt AdminUserPool.Arn
+              - Sid: WriteLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:${AuthLogGroup}:*
+
+  CustomerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: site-app-customer-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/site-app-boundary
+      Policies:
+        - PolicyName: site-app-customer
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadCustomerItems
+                Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - CUSTOMER#*
+                      - SESSION#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: QueryReceipts
+                Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - CUSTOMER#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: WriteSessions
+                Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - SESSION#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: ReadReceiptFiles
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:aws:s3:::${ReceiptsBucket}/receipts/*
+              - Sid: WriteLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:${CustomerLogGroup}:*
+
+  AdminRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: site-app-admin-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/site-app-boundary
+      Policies:
+        - PolicyName: site-app-admin
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadItems
+                Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - CUSTOMER#*
+                      - SESSION#*
+                      - ADMIN#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: QueryCustomers
+                Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - CUSTOMER#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: CreateCustomersAndLogins
+                Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - CUSTOMER#*
+                      - LOGIN#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: WriteCustomersAndSessions
+                Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - CUSTOMER#*
+                      - SESSION#*
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Sid: ListCustomers
+                Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}/index/gsi1
+              - Sid: ManageCustomerLogins
+                Effect: Allow
+                Action:
+                  - cognito-idp:AdminCreateUser
+                  - cognito-idp:AdminDisableUser
+                  - cognito-idp:AdminEnableUser
+                  - cognito-idp:AdminDeleteUser
+                  - cognito-idp:ListUsers
+                Resource: !GetAtt CustomerUserPool.Arn
+              - Sid: ManageReceiptFiles
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                Resource: !Sub arn:aws:s3:::${ReceiptsBucket}/receipts/*
+              - Sid: WriteLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:${AdminLogGroup}:*
+
+  AuthLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/site-app-auth
+      RetentionInDays: 90
+
+  CustomerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/site-app-customer
+      RetentionInDays: 90
+
+  AdminLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/site-app-admin
+      RetentionInDays: 90
+
+  # The three functions, bundled ahead of time into api/dist/<name>/. Their
+  # events are exactly the rows of api/src/routes.ts.
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: site-app-auth
+      CodeUri: ../../../api/dist/auth/
+      Handler: index.handler
+      Role: !GetAtt AuthRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref AuthLogGroup
+      Events:
+        CustomerLogin:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/auth/customer/login
+        AdminLogin:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/auth/admin/login
+        CustomerCallback:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/auth/customer/callback
+        AdminCallback:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/auth/admin/callback
+        Logout:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /api/auth/logout
+        Me:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/me
+
+  CustomerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: site-app-customer
+      CodeUri: ../../../api/dist/customer/
+      Handler: index.handler
+      Role: !GetAtt CustomerRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref CustomerLogGroup
+      Events:
+        ListReceipts:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/receipts
+        ReceiptFile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/receipts/{receiptId}/file
+
+  AdminFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: site-app-admin
+      CodeUri: ../../../api/dist/admin/
+      Handler: index.handler
+      Role: !GetAtt AdminRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref AdminLogGroup
+      Events:
+        ListCustomers:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/admin/customers
+        CreateCustomer:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /api/admin/customers
+        GetCustomer:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/admin/customers/{customerId}
+        SendInvitation:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /api/admin/customers/{customerId}/invitation
+        DisableCustomer:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /api/admin/customers/{customerId}/disable
+        EnableCustomer:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /api/admin/customers/{customerId}/enable
+        UploadReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /api/admin/customers/{customerId}/receipts
+        DeleteReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: DELETE
+            Path: /api/admin/customers/{customerId}/receipts/{receiptId}
+        AdminReceiptFile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /api/admin/customers/{customerId}/receipts/{receiptId}/file
+
+  # The static site, deployed by hand or by CI as one ZIP: no Git provider, no
+  # build settings, no environment variables.
+  AmplifyApp:
+    Type: AWS::Amplify::App
+    Properties:
+      Name: site
+      Platform: WEB
+      CustomRules: @@AMPLIFY_RULES@@
+      CustomHeaders: @@AMPLIFY_HEADERS@@
+
+  AmplifyBranch:
+    Type: AWS::Amplify::Branch
+    Properties:
+      AppId: !GetAtt AmplifyApp.AppId
+      BranchName: main
+      Stage: PRODUCTION
+
+  # The alarms, each to the alert topic of bootstrap.yaml.
+  ServerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: site-app-server-errors
+      Namespace: SiteApp
+      MetricName: ServerErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+      OKActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: site-app-api-5xx
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref HttpApi
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+      OKActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+
+  ApiFloodAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: site-app-api-flood
+      Namespace: AWS/ApiGateway
+      MetricName: Count
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref HttpApi
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 300
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+      OKActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+
+  SiteBytesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: site-app-site-bytes
+      Namespace: AWS/AmplifyHosting
+      MetricName: BytesDownloaded
+      Dimensions:
+        - Name: App
+          Value: !GetAtt AmplifyApp.AppId
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 100000000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+      OKActions:
+        - !ImportValue site-bootstrap-AlertTopicArn
+
+Outputs:
+  AppId:
+    Value: !GetAtt AmplifyApp.AppId
+    Export:
+      Name: site-app-AppId
+  DefaultDomain:
+    Value: !GetAtt AmplifyApp.DefaultDomain
+  CustomerUserPoolId:
+    Value: !Ref CustomerUserPool
+  AdminUserPoolId:
+    Value: !Ref AdminUserPool
+  HttpApiId:
+    Value: !Ref HttpApi

@@ -95,6 +95,16 @@ components:
   footer:
     backgroundColor: "{colors.black}"
     textColor: "{colors.white}"
+  field-input:
+    backgroundColor: "{colors.white}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    padding: "0.375rem 0.625rem"
+    height: "2.75rem"
+  confirm-dialog:
+    backgroundColor: "{colors.white}"
+    textColor: "{colors.ink}"
+    padding: "2.25rem"
 ---
 
 # Design System: MSP Fleet Service
@@ -103,7 +113,7 @@ components:
 
 **Creative North Star: "The Shop Floor"**
 
-A normal website for phones and desks, read from top to bottom in the order a visitor expects: a black header with the name, the menu and a red Call; a black opening with the headline, the lede, the hours and the two actions; white sections for the vehicles with their makes and for the services; one steel band for how a job goes; a white section for the location and hours; and a black footer. Nothing about the layout has to be learned. It is the conventional business website, made with care.
+A normal website for phones and desks, read from top to bottom in the order a visitor expects: a black header with the name, the menu and a red Call; a black opening with the headline, the lede, the hours and the two actions; white sections for the vehicles with their makes and for the services; one steel band for how a job goes; a white section for the location and hours; and a black footer. Nothing about the layout has to be learned. It is the conventional business website, made with care. The portal pages (the customer's receipts, the shop's customer list and one customer, and the two signed-out pages) keep the same header, footer, type and rules, with one white band between them.
 
 Its own idea is the heavy rule things stand on, as vehicles stand on a shop floor. The three vehicle drawings stand on one ground rule, the three services sit under one rule, the four steps run on one track, each fact sits under a short rule, and while there is no photo the headline stands on a white rule across the opening. Structure comes from those rules and from hairlines, never from boxes. The system is flat: no shadows, gradients or cards.
 
@@ -124,15 +134,15 @@ Two grounds, black and white, one cool steel band between them, and one red that
 - **Pressed Red** (`red-press`): the Call buttons on hover and while pressed. White text on it measures 7.95:1.
 
 ### Neutral
-- **Shop Black** (`black`): the header, the opening and the footer; every heavy rule on white and steel; the border and text of the dark outline button, and its fill on hover; the step markers; the line drawings and the service icons; the focus ring on light bands; the browser's theme color.
+- **Shop Black** (`black`): the header, the opening and the footer; every heavy rule on white and steel; the border and text of the dark outline button, and its fill on hover; the step markers; the line drawings and the service icons; the focus ring on light bands; the browser's theme color. On the portal pages, the input borders, the rules above a notice and the receipt list and under the customer table's head, the rule beside a field in error, and the dialog's border.
 - **Ink** (`ink`): text on white and on steel, 18.74:1 on white and 16.14:1 on steel. At 99 percent opacity it is the ground of selected text on light bands.
 - **White** (`white`): the white bands and text on black; the headline's rule in the opening; the border of the light outline button, and its fill on hover; the focus ring on dark bands; the ground of the skip link. At 99 percent opacity it is the ground of selected text on dark bands.
 - **Steel** (`steel`): the How it works band, the one band that is neither black nor white; the ground of the location photo while it loads.
 - **Panel** (`panel`): the open phone menu; the ground of the opening photo while it loads.
 - **Muted on Dark** (`on-dark-muted`): secondary text on black: the lede, the footer's description, headings and notice, and the customer login link. It measures 10.92:1 on black and 9.32:1 on the panel.
-- **Muted on Light** (`on-light-muted`): secondary text on white and steel: the service lines, the fact labels, the after-hours note and the sentence on the 404 page. It measures 8.48:1 on white and 7.30:1 on steel.
+- **Muted on Light** (`on-light-muted`): secondary text on white and steel: the service lines, the fact labels, the after-hours note and the sentence on the 404 page; on the portal pages, the session line, a loading notice, the receipt dates and sizes, field hints, the table's and the details' labels, the help text and the signed-out sentence. It measures 8.48:1 on white and 7.30:1 on steel.
 - **Dark Hairline** (`rule-dark`): hairlines on black: under the header, under each link of the phone menu, under the footer's name and description, above the trademark notice, and before the login link in the wide header; the menu button's border at rest.
-- **Light Hairline** (`rule-light`): hairlines on white: between the vehicle bays, between the services, and where one white section follows another.
+- **Light Hairline** (`rule-light`): hairlines on white: between the vehicle bays, between the services, and where one white section follows another; on the portal pages, under the session line, between receipt rows, table rows and details, and above the help text.
 
 ### Named Rules
 **The One Red Rule.** Red fills the Call buttons, underlines the two fact links and rings the focused skip link. Nothing that is not pressed is red: no heading, rule, icon, drawing, ground or text selection. Selected text is the inversion of its band (ink on light bands, white on dark bands, each at 99 percent opacity, because WebKit paints an opaque selection ground translucent). The make logos keep their own colors; they are the makers' marks, shown unaltered.
@@ -152,11 +162,11 @@ The frontmatter records each size at its ceiling; the full value is listed here.
 - **Headline** (700, `--h2`: `clamp(1.75rem, 1.4rem + 1.4vw, 2.625rem)`, 1.08, -0.01em, 106 percent wide): the section headings.
 - **Step number** (700, `--step`: `clamp(1.75rem, 1.45rem + 1.2vw, 2.625rem)`, line height 1, 106 percent wide): the numbers of the four steps.
 - **Footer name** (700, `--footer-name`: `clamp(1.375rem, 1.1rem + 1.1vw, 2rem)`, 1.08, 106 percent wide): the name in the footer.
-- **Title** (`--h3`: `clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem)`): the vehicle names and the "Makes we service" heading at 650 (1.2); the service names at 700, 106 percent wide (1.15); the fact values at 600 (1.3).
+- **Title** (`--h3`: `clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem)`): the vehicle names, the "Makes we service" heading and the block headings of the portal pages at 650 (1.2); the service names at 700, 106 percent wide (1.15); the fact values and the receipt titles at 600 (1.3).
 - **Brand** (700, `--brand`: `clamp(1.0625rem, 0.98rem + 0.35vw, 1.3125rem)`, 1.1, -0.005em, 106 percent wide): the name in the header. Below 22.5rem wide it takes the Label size.
 - **Body Large** (`--text-large`: `clamp(1.125rem, 1.04rem + 0.35vw, 1.3125rem)`): the lede at 400 in Muted on Dark and the 404 sentence at 400 in Muted on Light (1.55); the step sentences at 600 (1.35); the large buttons and the links of the phone menu at 650.
 - **Body** (400, `--text`: `clamp(1.0625rem, 1rem + 0.2vw, 1.1875rem)`, 1.55): running text: the service lines, the after-hours note, the footer's description and columns; the opening's hours line at 600 (1.4).
-- **Label** (`--text-small`: `1rem`): the buttons at 650 (1.2); the menu links in the wide header at 500; the menu button at 600; the fact labels (1.3) and the footer headings at 700, muted.
+- **Label** (`--text-small`: `1rem`): the buttons at 650 (1.2); the menu links in the wide header at 500; the menu button at 600; the fact labels (1.3) and the footer headings at 700, muted; the field labels at 700 in Ink, and the table's and the details' labels at 700, muted; the field hints at 400, muted.
 - **Fine** (400, `--text-fine`: `0.875rem`, 1.55): the trademark notice in the footer.
 
 Every size is `clamp(rem, rem + vw, rem)` or rem, and every `font-size` names one of these ten tokens, so browser zoom grows all text (WCAG 1.4.4; failure F94: https://www.w3.org/WAI/WCAG22/Techniques/failures/F94).
@@ -195,15 +205,15 @@ The content sits in one centered column: the measure (`80rem`, `spacing.measure`
 
 ## Elevation & Depth
 
-Flat. There are no shadows, gradients, glows or raised surfaces; depth is a ground or a rule. Two things are layered. The header is sticky from 30rem tall, and the page scrolls under it. The open phone menu drops from the header over the page, and the rest of the page dims to 60 percent black; the dim belongs to the header, so a tap on it closes the menu and reaches nothing under it.
+Flat. There are no shadows, gradients, glows or raised surfaces; depth is a ground or a rule. Three things are layered. The header is sticky from 30rem tall, and the page scrolls under it. The open phone menu drops from the header over the page, and the rest of the page dims to 60 percent black; the dim belongs to the header, so a tap on it closes the menu and reaches nothing under it. A confirmation dialog on a portal page opens over the same 60 percent dim, as a modal `dialog`.
 
 ### Named Rules
-**The Flat Floor Rule.** Things stand on rules and grounds, not in boxes, and nothing casts a shadow. The sticky header and the open menu are the only layers.
+**The Flat Floor Rule.** Things stand on rules and grounds, not in boxes, and nothing casts a shadow. The sticky header, the open menu and a confirmation dialog are the only layers; the dialog is the one box, square, with a 2px black border and no shadow.
 
 ## Shapes
 
-- **Corners:** 3px on controls only, the buttons and the menu button (`rounded.control`). Everything else is square.
-- **Rules:** 4px black for the vehicles' ground and above the services, and 4px white under the headline when there is no photo; 3px black for the step track and above each fact; 1px hairlines everywhere else. The step markers are 15px black squares set on the track.
+- **Corners:** 3px on controls only, the buttons, the menu button and the inputs (`rounded.control`). Everything else is square, the confirmation dialog too.
+- **Rules:** 4px black for the vehicles' ground and above the services, beside a field in error, and 4px white under the headline when there is no photo; 3px black for the step track, above each fact, above a notice and the receipt list, and under the customer table's head; 1px hairlines everywhere else. The step markers are 15px black squares set on the track.
 - **Line drawings:** the three vehicles are side views facing right, drawn to one scale on one ground line, in black with a 2.25 stroke that does not scale with the drawing (`vector-effect: non-scaling-stroke`), round joins and caps, and no fill.
 - **Icons:** the interface icons (phone, pin, clock, person, menu, close) sit on a 24-unit grid with a 2-unit square stroke in `currentColor`, sized 1.25em beside their words. The three service icons (a drop, a wrench, a gauge) sit on the same grid with a 1.6-unit round stroke in black, 2.5rem square. Every drawing and icon is hidden from assistive technology; the words beside it say the same.
 
@@ -274,9 +284,21 @@ One white band under the same header: the headline "Page not found" in Display, 
 ### Skip link
 "Skip to main content", the first thing on every page, off screen until it has focus; then it shows at the top, at the content's left edge over the name, white with black text, ringed in red 3px wide and 2px outside.
 
+### Portal
+The private pages under `/portal/`, `/admin/` and `/signed-out/` (`src/layouts/PrivatePage.astro`, `src/styles/portal.css`). Each is one white band under the home page's header and over its footer, named by its heading in Headline (the section titles' size and weight, 106 percent wide), with the content in the measure. They carry `noindex`. A script fills them; without one, a portal page shows its heading and a notice that the page needs JavaScript, and the customer's page keeps its help text.
+- **Session line:** the first line of the band on a signed-in page: "Signed in as …" in Body and Muted on Light, and a dark outline Sign out button at the right edge (under the sentence when the row has no room), over a Light Hairline.
+- **Notices:** a status region and an alert region sit empty under the heading from the start, so a screen reader announces what fills them. Loading text is plain Body in Muted on Light. A success, a failure and the JavaScript notice stand on a 3px black rule in Body at 600, at most 48rem wide; red is never used for them. "Try again" follows a failed load as a dark outline button.
+- **Receipt rows:** under a 3px black rule, one row per receipt with a Light Hairline under it: the title in Title at 600 and the date and size under it in Muted on Light; the actions (Open and Download as text links, or Open and a dark outline Delete for the shop) follow below 40rem and sit at the right of the row from 40rem. The receipt list and its text are at most 48rem wide. Under the customer's receipts, the help text (the shop's phone as a text link, and how to reset a password) sits in Muted on Light over a Light Hairline: the last receipt's when there are receipts, its own when there are none.
+- **Customer table:** the column labels in Label at 700, Muted on Light, over a 3px black rule; rows separated by Light Hairlines; Open, a text link, in the last column, aligned to the end. On a narrow screen the table is the one part that scrolls sideways, inside its own box; the page never does (WCAG 1.4.10).
+- **Details:** one customer's company, contact, email, phone and login as label and value pairs between Light Hairlines, the label in Label at 700, Muted on Light, above its value below 40rem and in a 9rem column beside it from 40rem. A long value, such as an email address, breaks inside its column rather than widen the page. The login actions follow in a row of dark outline buttons.
+- **Fields:** each field is a visible label in Label at 700 and Ink, an optional hint in Label at 400 and Muted on Light, the error message, then the input. An input is 2.75rem tall and as wide as its form, which is at most 48rem wide like the details and the receipt list, white with a 2px black border and 3px corners, Body text in Ink, and the black focus ring 3px outside (a date input shows it while any of its parts has focus). The file input's own button is set like a dark outline button inside the input's border. An optional field says "(optional)" in its label; no field carries a character limit. A field in error stands on a 4px black rule at its start, its message in Body at 700 in Ink; the first field in error takes focus, and a field that takes focus scrolls into view with its label and message below the sticky header. The form's button follows 2rem below the last field.
+- **Confirmation dialog:** a modal `dialog` at most 32rem wide, white, a 2px black border, square, no shadow, over the 60 percent dim: the question in Body at 600, then the action and Cancel as dark outline buttons. Focus starts on Cancel; Escape closes it.
+- **Signed-out pages:** the heading, one sentence in Muted on Light on the page for a login that is turned off, and the two sign-in links as text links, one under the other.
+- **Buttons:** the dark outline button of the public page. While its request runs a button is disabled and keeps its rest look, with a progress cursor. A long label wraps inside a 320px column instead of overflowing it.
+
 ### Forced colors and print
-- **Forced colors:** the rules, the step markers and the step track take the text color (`CanvasText`); the drawings and the service icons stroke in it; the makes strip keeps a white ground with 1rem of padding (`forced-color-adjust: none`), so the dark logos stay visible; a photo gets a `CanvasText` border. Everything else takes the system colors the browser forces.
-- **Print:** dark text on white (black, Ink and Muted on Light), with no colored ground. The header is static and uncolored, without its controls; the menu, the header Call, the buttons, the footer menu, the skip link and any photo are left out; the headline's rule prints black and text links print without underlines. The opening's text, the drawings, the makes in their own colors, the services, the steps and the four facts print; each fact stays whole on one page, and no section heading is left alone at the foot of a page.
+- **Forced colors:** the rules, the step markers and the step track take the text color (`CanvasText`); the drawings and the service icons stroke in it; the makes strip keeps a white ground with 1rem of padding (`forced-color-adjust: none`), so the dark logos stay visible; a photo gets a `CanvasText` border. Everything else takes the system colors the browser forces. On the portal pages the rules, the hairlines, the input borders, the dialog's border and the focus ring take `CanvasText`.
+- **Print:** dark text on white (black, Ink and Muted on Light), with no colored ground. The header is static and uncolored, without its controls; the menu, the header Call, the buttons, the footer menu, the skip link and any photo are left out; the headline's rule prints black and text links print without underlines. The opening's text, the drawings, the makes in their own colors, the services, the steps and the four facts print; each fact stays whole on one page, and no section heading is left alone at the foot of a page. A portal page prints its heading, its receipts or its customers, and one customer's details, all in black: no session line, buttons, forms, dialogs or loading notice; the customer table prints whole, and a receipt row or a detail never breaks across pages.
 
 ## Do's and Don'ts
 

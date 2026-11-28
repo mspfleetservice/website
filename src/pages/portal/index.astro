@@ -1,0 +1,27 @@
+---
+/**
+ * /portal/, the customer's receipts (section 6.4 of the portal specification).
+ * src/scripts/portal.ts fills it: the session line, the notices, the receipt
+ * rows and "Try again". The page starts with the list hidden and says it
+ * needs JavaScript until the no-js class is gone.
+ */
+import { business } from '../../data/business';
+import PrivatePage from '../../layouts/PrivatePage.astro';
+import { telHref } from '../../lib/links';
+---
+<PrivatePage title={`Your receipts | ${business.name}`} script="portal" signedIn>
+  <h1 id="page-title" class="display section-title">Your receipts</h1>
+  <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
+  <div id="status" class="notice" role="status"></div>
+  <div id="alert" class="notice" role="alert"></div>
+  <button id="retry" type="button" class="button button-outline-dark retry" hidden>Try again</button>
+  <div id="receipts" class="block" hidden>
+    <h2 class="block-title">Receipts</h2>
+    <p id="receipts-empty" class="empty" hidden>No receipts yet. When {business.name} adds a receipt for your company, it shows up here.</p>
+    <ul id="receipts-list" class="receipts" role="list"></ul>
+  </div>
+  <div class="help">
+    <p>Questions about a receipt? Call {business.name} at <a class="text-link tel" href={telHref(business.phone.e164)}>{business.phone.display}</a>.</p>
+    <p>Forgot your password? Sign out, then choose "Forgot your password?" on the sign-in page.</p>
+  </div>
+</PrivatePage>

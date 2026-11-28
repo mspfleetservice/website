@@ -1,0 +1,74 @@
+---
+/**
+ * /admin/customer/?id={customerId}, one customer (section 6.6 of the portal
+ * specification). src/scripts/admin-customer.ts fills it: the heading, the
+ * details and the login status sentence, the login actions, the upload
+ * form's results, the receipt rows and the two confirmation dialogs. Each
+ * dialog holds its question, then the action, then "Cancel". Without
+ * JavaScript the customer stays hidden and the page says why.
+ */
+import { business } from '../../../data/business';
+import PrivatePage from '../../../layouts/PrivatePage.astro';
+---
+<PrivatePage title={`Customer | ${business.name}`} script="admin-customer" signedIn>
+  <h1 id="page-title" class="display section-title">Customer</h1>
+  <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
+  <div id="status" class="notice" role="status"></div>
+  <div id="alert" class="notice" role="alert"></div>
+  <a id="back" class="text-link back" href="/admin/" hidden>Back to customers</a>
+  <div id="customer" hidden>
+    <dl class="details">
+      <div><dt>Company</dt><dd id="c-company"></dd></div>
+      <div><dt>Contact</dt><dd id="c-contact"></dd></div>
+      <div><dt>Email</dt><dd id="c-email"></dd></div>
+      <div><dt>Phone</dt><dd id="c-phone"></dd></div>
+      <div><dt>Login</dt><dd id="c-login"></dd></div>
+    </dl>
+    <div class="button-row">
+      <button id="resend" type="button" class="button button-outline-dark" hidden>Send invitation again</button>
+      <button id="turn-off" type="button" class="button button-outline-dark" hidden>Turn off login</button>
+      <button id="turn-on" type="button" class="button button-outline-dark" hidden>Turn login back on</button>
+    </div>
+    <div class="block">
+      <h2 class="block-title">Add a receipt</h2>
+      <form id="upload" class="form" novalidate>
+        <div class="field">
+          <label for="file">PDF file</label>
+          <p class="field-hint" id="file-hint">PDF, 4 MB or smaller</p>
+          <p class="field-error" id="file-error" hidden></p>
+          <input id="file" type="file" accept="application/pdf" aria-describedby="file-hint" />
+        </div>
+        <div class="field">
+          <label for="date">Receipt date</label>
+          <p class="field-error" id="date-error" hidden></p>
+          <input id="date" type="date" />
+        </div>
+        <div class="field">
+          <label for="title">Title</label>
+          <p class="field-error" id="title-error" hidden></p>
+          <input id="title" type="text" autocomplete="off" />
+        </div>
+        <button id="upload-submit" type="submit" class="button button-outline-dark submit">Upload receipt</button>
+      </form>
+    </div>
+    <div class="block">
+      <h2 class="block-title">Receipts</h2>
+      <p id="receipts-empty" class="empty" hidden>No receipts for this customer yet.</p>
+      <ul id="receipts-list" class="receipts" role="list"></ul>
+    </div>
+  </div>
+  <dialog id="confirm-off" class="confirm" aria-labelledby="confirm-off-text">
+    <p id="confirm-off-text"></p>
+    <div class="button-row">
+      <button type="button" class="button button-outline-dark">Turn off</button>
+      <button type="button" class="button button-outline-dark">Cancel</button>
+    </div>
+  </dialog>
+  <dialog id="confirm-delete" class="confirm" aria-labelledby="confirm-delete-text">
+    <p id="confirm-delete-text"></p>
+    <div class="button-row">
+      <button type="button" class="button button-outline-dark">Delete</button>
+      <button type="button" class="button button-outline-dark">Cancel</button>
+    </div>
+  </dialog>
+</PrivatePage>

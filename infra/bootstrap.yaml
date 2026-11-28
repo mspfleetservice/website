@@ -1,0 +1,514 @@
+# The site-bootstrap stack (section 8.2 of the portal specification), made by
+# hand once in each account: the GitHub sign-in for the deploy job, the deploy
+# role, the role CloudFormation uses for site-app, the boundary of the
+# functions' roles, the artifacts bucket and the alert topic. A source with
+# render tokens: `pnpm render` writes the deployable copy of each environment
+# to infra/build/<env>/bootstrap.yaml.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The deploy roles, the artifacts bucket and the alert topic of the site.
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  # The role of the GitHub deploy job of this account's environment. It can
+  # change the site-app stack only through change sets, and only with the
+  # site-cfn role; it cannot change the stack policy or delete the stack.
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: site-deploy
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !GetAtt GitHubOidcProvider.Arn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: @@GITHUB_SUB@@
+      Policies:
+        - PolicyName: site-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ChangeSets
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/site-app/*
+              - Sid: SamTransform
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+              - Sid: ValidateTemplate
+                Effect: Allow
+                Action: cloudformation:ValidateTemplate
+                Resource: "*"
+              - Sid: PassCfnRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CfnRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Sid: ArtifactObjects
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub arn:aws:s3:::${ArtifactsBucket}/*
+              - Sid: ArtifactsBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !GetAtt ArtifactsBucket.Arn
+              - Sid: SiteDeployments
+                Effect: Allow
+                Action:
+                  - amplify:CreateDeployment
+                  - amplify:StartDeployment
+                Resource: !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main
+              - Sid: SiteDeploymentJobs
+                Effect: Allow
+                Action: amplify:GetJob
+                Resource: !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/main/jobs/*
+
+  # The role CloudFormation uses for the site-app stack. It holds the actions
+  # the resource handlers of site-app's types list (infra/permissions/
+  # handler-permissions.json), scoped to the stack's own resources; the
+  # template test compares the two and lists what is left out. Where an action
+  # has no resource type in the Service Authorization Reference, it is granted
+  # on "*"; a name the schemas list that the reference has no action for is
+  # left out, because no request is ever authorized against it.
+  CfnRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: site-cfn
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: site-cfn
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AmplifyApps
+                Effect: Allow
+                Action:
+                  - amplify:CreateBranch
+                  - amplify:DeleteApp
+                  - amplify:DeleteBranch
+                  - amplify:GetApp
+                  - amplify:GetBranch
+                  - amplify:ListTagsForResource
+                  - amplify:TagResource
+                  - amplify:UntagResource
+                  - amplify:UpdateApp
+                  - amplify:UpdateBranch
+                Resource:
+                  - !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*
+                  - !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/*/branches/*
+              - Sid: ApiGateway
+                Effect: Allow
+                Action:
+                  - apigateway:AddCertificateToDomain
+                  - apigateway:DELETE
+                  - apigateway:GET
+                  - apigateway:PATCH
+                  - apigateway:POST
+                  - apigateway:PUT
+                  - apigateway:RemoveCertificateFromDomain
+                Resource:
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/apis
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/apis/*
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/domainnames
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/domainnames/*
+                  - !Sub arn:aws:apigateway:${AWS::Region}::/tags/*
+              - Sid: Alarms
+                Effect: Allow
+                Action:
+                  - cloudwatch:DeleteAlarms
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListTagsForResource
+                  - cloudwatch:PutMetricAlarm
+                  - cloudwatch:TagResource
+                  - cloudwatch:UntagResource
+                Resource: !Sub arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:site-app-*
+              - Sid: UserPools
+                Effect: Allow
+                Action:
+                  - cognito-idp:AddCustomAttributes
+                  - cognito-idp:CreateManagedLoginBranding
+                  - cognito-idp:CreateUserPoolClient
+                  - cognito-idp:CreateUserPoolDomain
+                  - cognito-idp:DeleteManagedLoginBranding
+                  - cognito-idp:DeleteUserPool
+                  - cognito-idp:DeleteUserPoolClient
+                  - cognito-idp:DeleteUserPoolDomain
+                  - cognito-idp:DescribeManagedLoginBranding
+                  - cognito-idp:DescribeManagedLoginBrandingByClient
+                  - cognito-idp:DescribeUserPool
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:GetUserPoolMfaConfig
+                  - cognito-idp:ListTagsForResource
+                  - cognito-idp:ListUserPoolClientSecrets
+                  - cognito-idp:SetUserPoolMfaConfig
+                  - cognito-idp:TagResource
+                  - cognito-idp:UntagResource
+                  - cognito-idp:UpdateManagedLoginBranding
+                  - cognito-idp:UpdateUserPool
+                  - cognito-idp:UpdateUserPoolClient
+                  - cognito-idp:UpdateUserPoolDomain
+                Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
+              - Sid: Table
+                Effect: Allow
+                Action:
+                  - dynamodb:CreateTable
+                  - dynamodb:DeleteResourcePolicy
+                  - dynamodb:DeleteTable
+                  - dynamodb:DescribeContinuousBackups
+                  - dynamodb:DescribeContributorInsights
+                  - dynamodb:DescribeTable
+                  - dynamodb:DescribeTimeToLive
+                  - dynamodb:GetResourcePolicy
+                  - dynamodb:ListTagsOfResource
+                  - dynamodb:PutResourcePolicy
+                  - dynamodb:TagResource
+                  - dynamodb:UntagResource
+                  - dynamodb:UpdateContinuousBackups
+                  - dynamodb:UpdateContributorInsights
+                  - dynamodb:UpdateTable
+                  - dynamodb:UpdateTimeToLive
+                Resource:
+                  - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/site-data
+                  - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/site-data/index/*
+              - Sid: Functions
+                Effect: Allow
+                Action:
+                  - lambda:AddPermission
+                  - lambda:CreateFunction
+                  - lambda:DeleteFunction
+                  - lambda:DeleteFunctionCodeSigningConfig
+                  - lambda:DeleteFunctionConcurrency
+                  - lambda:GetCodeSigningConfig
+                  - lambda:GetFunction
+                  - lambda:GetFunctionCodeSigningConfig
+                  - lambda:GetFunctionRecursionConfig
+                  - lambda:GetFunctionScalingConfig
+                  - lambda:GetLayerVersion
+                  - lambda:GetPolicy
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:PassCapacityProvider
+                  - lambda:PublishVersion
+                  - lambda:PutFunctionCodeSigningConfig
+                  - lambda:PutFunctionConcurrency
+                  - lambda:PutFunctionRecursionConfig
+                  - lambda:PutFunctionScalingConfig
+                  - lambda:PutRuntimeManagementConfig
+                  - lambda:RemovePermission
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:site-app-*
+              - Sid: LogGroups
+                Effect: Allow
+                Action:
+                  - logs:AssociateKmsKey
+                  - logs:CreateLogGroup
+                  - logs:DeleteDataProtectionPolicy
+                  - logs:DeleteLogGroup
+                  - logs:DeleteRetentionPolicy
+                  - logs:DisassociateKmsKey
+                  - logs:GetDataProtectionPolicy
+                  - logs:ListTagsForResource
+                  - logs:PutBearerTokenAuthentication
+                  - logs:PutDataProtectionPolicy
+                  - logs:PutLogGroupDeletionProtection
+                  - logs:PutRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/site-app-*
+              - Sid: ReceiptsBucket
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:CreateBucketMetadataTableConfiguration
+                  - s3:DeleteBucket
+                  - s3:DeleteBucketMetadataTableConfiguration
+                  - s3:DeleteBucketPolicy
+                  - s3:DeleteBucketWebsite
+                  - s3:GetAccelerateConfiguration
+                  - s3:GetAnalyticsConfiguration
+                  - s3:GetBucketAbac
+                  - s3:GetBucketAcl
+                  - s3:GetBucketCORS
+                  - s3:GetBucketLogging
+                  - s3:GetBucketMetadataTableConfiguration
+                  - s3:GetBucketNotification
+                  - s3:GetBucketObjectLockConfiguration
+                  - s3:GetBucketOwnershipControls
+                  - s3:GetBucketPolicy
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:GetBucketTagging
+                  - s3:GetBucketVersioning
+                  - s3:GetBucketWebsite
+                  - s3:GetEncryptionConfiguration
+                  - s3:GetIntelligentTieringConfiguration
+                  - s3:GetInventoryConfiguration
+                  - s3:GetLifecycleConfiguration
+                  - s3:GetMetricsConfiguration
+                  - s3:GetReplicationConfiguration
+                  - s3:ListBucket
+                  - s3:ListTagsForResource
+                  - s3:PutAccelerateConfiguration
+                  - s3:PutAnalyticsConfiguration
+                  - s3:PutBucketAbac
+                  - s3:PutBucketAcl
+                  - s3:PutBucketCORS
+                  - s3:PutBucketLogging
+                  - s3:PutBucketNotification
+                  - s3:PutBucketObjectLockConfiguration
+                  - s3:PutBucketOwnershipControls
+                  - s3:PutBucketPolicy
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:PutBucketTagging
+                  - s3:PutBucketVersioning
+                  - s3:PutBucketWebsite
+                  - s3:PutEncryptionConfiguration
+                  - s3:PutIntelligentTieringConfiguration
+                  - s3:PutInventoryConfiguration
+                  - s3:PutLifecycleConfiguration
+                  - s3:PutMetricsConfiguration
+                  - s3:PutObjectAcl
+                  - s3:PutReplicationConfiguration
+                  - s3:TagResource
+                  - s3:UntagResource
+                  - s3:UpdateBucketMetadataAnnotationTableConfiguration
+                  - s3:UpdateBucketMetadataInventoryTableConfiguration
+                  - s3:UpdateBucketMetadataJournalTableConfiguration
+                Resource: !Sub arn:aws:s3:::site-receipts-${AWS::AccountId}
+              - Sid: NoResourceType
+                Effect: Allow
+                Action:
+                  - amplify:CreateApp
+                  - cognito-idp:CreateUserPool
+                  - cognito-idp:DescribeUserPoolDomain
+                  - logs:CreateLogDelivery
+                  - logs:DeleteIndexPolicy
+                  - logs:DeleteResourcePolicy
+                  - logs:DescribeIndexPolicies
+                  - logs:DescribeLogGroups
+                  - logs:DescribeResourcePolicies
+                  - logs:PutIndexPolicy
+                  - logs:PutResourcePolicy
+                Resource: "*"
+              - Sid: ReadFunctionCode
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource: !Sub arn:aws:s3:::${ArtifactsBucket}/*
+              - Sid: PassAppRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-app-auth-role
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-app-customer-role
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-app-admin-role
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: lambda.amazonaws.com
+              - Sid: CognitoEmailRole
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/aws-service-role/email.cognito-idp.amazonaws.com/*
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName: email.cognito-idp.amazonaws.com
+              - Sid: ApiGatewayRole
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/aws-service-role/ops.apigateway.amazonaws.com/*
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName: ops.apigateway.amazonaws.com
+              - Sid: CreateAppRoles
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:PutRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePermissionsBoundary
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/site-app-*
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/site-app-boundary
+              - Sid: ManageAppRoles
+                Effect: Allow
+                Action:
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListRolePolicies
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateRole
+                  - iam:UpdateRoleDescription
+                  - iam:UpdateAssumeRolePolicy
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-app-auth-role
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-app-customer-role
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-app-admin-role
+              - Sid: KeepBoundaries
+                Effect: Deny
+                Action: iam:DeleteRolePermissionsBoundary
+                Resource: "*"
+              - Sid: KeepBoundaryPolicy
+                Effect: Deny
+                Action:
+                  - iam:CreatePolicyVersion
+                  - iam:DeletePolicy
+                  - iam:DeletePolicyVersion
+                  - iam:SetDefaultPolicyVersion
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:policy/site-app-boundary
+              - Sid: KeepDeployRoles
+                Effect: Deny
+                Action: iam:*
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-deploy
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/site-cfn
+
+  # The most any function role may do, whatever its own policy says.
+  AppBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: site-app-boundary
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: WriteLogs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/site-app-*
+          - Sid: TableItems
+            Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:PutItem
+              - dynamodb:UpdateItem
+              - dynamodb:DeleteItem
+              - dynamodb:Query
+            Resource:
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/site-data
+              - !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/site-data/index/*
+          - Sid: ReceiptFiles
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+            Resource: !Sub arn:aws:s3:::site-receipts-${AWS::AccountId}/receipts/*
+          - Sid: UserPools
+            Effect: Allow
+            Action:
+              - cognito-idp:AdminCreateUser
+              - cognito-idp:AdminDisableUser
+              - cognito-idp:AdminEnableUser
+              - cognito-idp:AdminDeleteUser
+              - cognito-idp:ListUsers
+              - cognito-idp:DescribeUserPoolClient
+            Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
+
+  # Where the deploy job uploads the function bundles for site-app.
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub site-artifacts-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-artifacts
+            Status: Enabled
+            ExpirationInDays: 30
+
+  # The alarms of site-app send here.
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: site-alerts
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: @@ALERT_EMAIL@@
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref AlertTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SiteAlarms
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: SNS:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:site-app-*
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+Outputs:
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn
+  CfnRoleArn:
+    Value: !GetAtt CfnRole.Arn
+  ArtifactsBucket:
+    Value: !Ref ArtifactsBucket
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+    Export:
+      Name: site-bootstrap-AlertTopicArn

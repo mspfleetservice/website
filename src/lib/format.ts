@@ -15,8 +15,15 @@ export function formatDate(date: string): string {
   });
 }
 
-/** A file size in bytes, in megabytes of 1,000,000 bytes, with at most one decimal place. */
+/**
+ * A file size in bytes. Below a megabyte it is written in whole kilobytes of
+ * 1,000 bytes, at least 1, so a small receipt never reads "0 MB"; from there
+ * in megabytes of 1,000,000 bytes with at most one decimal place. kB and MB
+ * are the SI symbols (https://www.bipm.org/en/measurement-units/si-prefixes).
+ */
 export function formatSize(bytes: number): string {
+  const kilobytes = Math.round(bytes / 1_000);
+  if (kilobytes < 1_000) return `${Math.max(1, kilobytes)} kB`;
   return `${(bytes / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 1 })} MB`;
 }
 

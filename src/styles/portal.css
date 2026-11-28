@@ -1,0 +1,343 @@
+/*
+ * The private pages' stylesheet (section 6.2 of the portal specification). PrivatePage.astro
+ * imports it after site.css, so the private pages keep the site's header, footer, type, bands,
+ * buttons and links, and add the parts only they have: the session line, the notices, the fields
+ * and their errors, the receipt rows, the customer table, the details list and the confirmation
+ * dialogs. It uses only the tokens of site.css and adds no color, shadow, gradient, card or font
+ * weight (DESIGN.md: the Flat Floor Rule, the One Red Rule and the One Family Rule). Things stand
+ * on rules and hairlines, as on the public page.
+ *
+ * The page scripts show and hide parts with the hidden attribute, so hidden wins over any display
+ * set here. #status carries data-notice="loading" or "success" while it shows a notice; #alert is
+ * empty when there is no failure, and an empty notice takes no room.
+ */
+
+[hidden] { display: none !important; }
+
+/* Without JavaScript the page says it needs it, and leaves out what only a script can send. */
+.js #no-js { display: none; }
+.no-js .needs-js { display: none; }
+
+/*
+ * Buttons are .button .button-outline-dark, as on the public page; a button element starts from the
+ * browser's own look. :where keeps this reset below the spacing that each place gives its button.
+ */
+:where(button.button) {
+  margin: 0;
+  font-family: inherit;
+  background-color: transparent;
+  cursor: pointer;
+}
+/* A long label, such as "Add customer and send invitation", wraps inside a 320px column rather than overflow it (WCAG 1.4.10). */
+.portal .button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+/* While its request runs a button is disabled and keeps its rest look. */
+.button:disabled { cursor: progress; }
+.button-outline-dark:disabled:hover { background-color: transparent; color: var(--black); }
+.button:disabled:active { transform: none; }
+
+/* The session line: who is signed in, and Sign out, over a Light Hairline. */
+.session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: clamp(2rem, 1.25rem + 3vw, 3.5rem);
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--rule-light);
+}
+.session p {
+  min-width: 0;
+  font-size: var(--text);
+  color: var(--on-light-muted);
+}
+
+/* The parts under the heading: each block, and the details, start one title gap below what precedes them. */
+.block,
+.details { margin-top: clamp(2rem, 1.25rem + 3vw, 3.5rem); }
+.block-title {
+  font-size: var(--h3);
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+/*
+ * Notices. Loading text is plain Muted on Light. A success or a failure stands on a 3px Shop Black
+ * rule, like a fact; so does the note that the page needs JavaScript.
+ */
+.notice:not(:empty) {
+  max-width: 48rem;
+  margin-top: 1.5rem;
+  padding-top: 0.75rem;
+  border-top: 3px solid var(--black);
+  font-weight: 600;
+}
+.notice[data-notice="loading"] {
+  padding-top: 0;
+  border-top: 0;
+  font-weight: 400;
+  color: var(--on-light-muted);
+}
+.retry,
+.back { margin-top: 1rem; }
+.back { display: inline-block; padding-block: 0.25rem; }
+
+.empty {
+  max-width: 48rem;
+  margin-top: 1rem;
+}
+
+/* Receipt rows: one per receipt under a 3px rule, separated by Light Hairlines. */
+.receipts {
+  max-width: 48rem;
+  margin-top: 1rem;
+  border-top: 3px solid var(--black);
+}
+.receipt {
+  display: grid;
+  row-gap: 0.25rem;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--rule-light);
+}
+.receipt h3 {
+  font-size: var(--h3);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.receipt > h3 + p { color: var(--on-light-muted); }
+.receipt > p + p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-top: 0.5rem;
+}
+.receipt .text-link { display: inline-block; padding-block: 0.5rem; }
+@media (min-width: 40rem) {
+  .receipt {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 2rem;
+    align-items: center;
+  }
+  .receipt > h3,
+  .receipt > h3 + p { grid-column: 1; }
+  .receipt > p + p {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-content: flex-end;
+    margin-top: 0;
+  }
+}
+
+/*
+ * Below the receipts: the phone and the password note, over a Light Hairline. Under a list of
+ * receipts it stands on the last receipt's hairline, so two rules never frame an empty gap.
+ */
+.help {
+  max-width: 48rem;
+  margin-top: clamp(2.5rem, 1.75rem + 3vw, 4rem);
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule-light);
+  color: var(--on-light-muted);
+}
+.block:has(.receipt) + .help { border-top: 0; padding-top: 0; }
+.help p + p { margin-top: 0.5rem; }
+
+/*
+ * The customer table. Header cells in the label size at 700 on a 3px rule, rows separated by Light
+ * Hairlines. It is the one part that may scroll sideways on a narrow screen (WCAG 1.4.10).
+ */
+/* Positioned, so the visually hidden names in the header and the links stay inside the scroller rather than widen the page. */
+.table-scroll { position: relative; overflow-x: auto; }
+.customer-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.customer-table th {
+  padding: 0 1rem 0.75rem 0;
+  border-bottom: 3px solid var(--black);
+  font-size: var(--text-small);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: start;
+  white-space: nowrap;
+  color: var(--on-light-muted);
+}
+.customer-table td {
+  padding: 1rem 1rem 1rem 0;
+  border-bottom: 1px solid var(--rule-light);
+  vertical-align: baseline;
+}
+/* The last column holds the Open links; its inset leaves room for their focus ring inside the scroller. */
+.customer-table :is(th, td):last-child {
+  padding-inline-end: 0.5rem;
+  text-align: end;
+}
+.customer-table .text-link { display: inline-block; padding-block: 0.25rem; }
+
+/* The details of one customer: a list of label and value under Light Hairlines. */
+.details { max-width: 48rem; margin-bottom: 0; }
+.details > div {
+  display: grid;
+  gap: 0.25rem 1.5rem;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--rule-light);
+}
+.details > div:last-child { border-bottom: 1px solid var(--rule-light); }
+.details dt {
+  font-size: var(--text-small);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--on-light-muted);
+}
+.details dd { margin: 0; }
+/* A long value, such as an email address, breaks inside its column at 200% text rather than widen the page (WCAG 1.4.4). */
+.details dd,
+.field-error { overflow-wrap: anywhere; }
+@media (min-width: 40rem) {
+  .details > div {
+    grid-template-columns: 9rem minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+/*
+ * Fields. A visible label above each input in the label size at 700, a hint under it in Muted on
+ * Light, then the error placeholder and the input. The input has a 2px Shop Black border on white
+ * and 3px corners, and the band's focus ring. A field in error stands on a 4px Shop Black rule at
+ * its inline start, and its message is bold Ink: never red, which is only for what is pressed.
+ */
+.field {
+  display: grid;
+  /* One track that may shrink below its content, so a long word in a message never widens the field. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+  margin-top: 1.5rem;
+}
+.field label {
+  font-size: var(--text-small);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.field-hint {
+  font-size: var(--text-small);
+  line-height: 1.4;
+  color: var(--on-light-muted);
+}
+.field-error {
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+/* A form is as wide as the details and the receipt list, so its inputs line up with them. */
+.form { max-width: 48rem; }
+.field:has(> input[aria-invalid="true"]) {
+  padding-inline-start: 1rem;
+  border-inline-start: 4px solid var(--black);
+}
+.field input {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.375rem 0.625rem;
+  border: 2px solid var(--black);
+  border-radius: 3px;
+  background-color: var(--white);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text);
+  line-height: 1.4;
+}
+/* A field that takes focus, as the first field in error does, scrolls into view with its label and message below the sticky header. */
+.field input { scroll-margin-top: 6rem; }
+.field input:not([type="file"]) {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.field input::-webkit-date-and-time-value { text-align: start; }
+/* Keyboard focus in a date input sits on its month, day or year inside it, which :focus-visible does not reach, so the input itself shows the ring. */
+.field input[type="date"]:focus-within {
+  outline: 3px solid var(--focus, var(--black));
+  outline-offset: 3px;
+}
+/* The file input's own button is set like a dark outline button, joined to the input's border. */
+.field input[type="file"] {
+  padding: 0;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+.field input[type="file"]::file-selector-button {
+  height: calc(2.75rem - 4px);
+  margin: 0 0.75rem 0 0;
+  padding: 0 1rem;
+  border: 0;
+  border-inline-end: 2px solid var(--black);
+  background-color: var(--white);
+  color: var(--black);
+  font-family: inherit;
+  font-size: var(--text-small);
+  font-weight: 650;
+  cursor: pointer;
+}
+.field input[type="file"]:hover::file-selector-button { background-color: var(--black); color: var(--white); }
+.submit { margin-top: 2rem; }
+
+/* Confirmation dialogs: white, a 2px Shop Black border, square, no shadow, over the dim of the open phone menu. */
+.confirm {
+  width: min(100% - 2 * var(--gutter), 32rem);
+  padding: clamp(1.5rem, 1rem + 2vw, 2.25rem);
+  border: 2px solid var(--black);
+  border-radius: 0;
+  background-color: var(--white);
+  color: var(--ink);
+  box-shadow: none;
+}
+.confirm::backdrop { background: rgb(0 0 0 / 0.6); }
+.confirm p {
+  font-size: var(--text);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* The signed-out pages: a sentence and two links. */
+.lede {
+  max-width: 48rem;
+  margin-top: 1rem;
+  color: var(--on-light-muted);
+}
+.link-list { margin-top: clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem); }
+.link-list li + li { margin-top: 0.25rem; }
+.link-list .text-link { display: inline-block; padding-block: 0.375rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .field input[type="file"]::file-selector-button { transition: background-color 160ms var(--ease), color 160ms var(--ease); }
+}
+
+/* Forced colors: the rules, borders and focus rings take the text color, as on the public page. */
+@media (forced-colors: active) {
+  .session, .notice, .receipts, .receipt, .help, .customer-table th, .customer-table td, .details > div,
+  .field, .field input, .field input[type="file"]::file-selector-button, .confirm { border-color: CanvasText; }
+  :focus-visible { outline-color: CanvasText; }
+}
+
+/* Print: only the main content, dark on white; no controls, forms or dialogs. */
+@media print {
+  .skip-link, .site-header, .site-footer, .session, button, .block:has(form), dialog, .notice[data-notice="loading"] { display: none !important; }
+  .help, .empty, .lede, .receipt > h3 + p, .details dt, .customer-table th { color: var(--black); }
+  .table-scroll { overflow: visible; }
+  .receipt, .details > div { break-inside: avoid; }
+  .block-title { break-after: avoid; }
+}

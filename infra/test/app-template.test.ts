@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CONFIG_VARIABLES, readConfig } from '../../api/src/config.ts';
-import { routes } from '../../api/src/routes.ts';
+import { CATCH_ALL_FUNCTION, CATCH_ALL_ROUTE_KEYS, routes } from '../../api/src/routes.ts';
 import { SITE_ENV_NAMES, readSharedEnv, type SiteEnvName } from '../../src/lib/site-env.ts';
 import { TEMPLATE_NAMES } from '../lib/render.ts';
 import {
@@ -327,9 +327,18 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
       SecurityPolicy: 'TLS_1_2',
     });
     expect(api.DefaultRouteSettings).toEqual({ ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 });
+    // The upload route and each catch-all route have their own throttle of 1
+    // a second with a burst of 2, below the default.
     expect(api.RouteSettings).toEqual({
       'POST /api/admin/customers/{customerId}/receipts': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'GET /{proxy+}': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'POST /{proxy+}': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'PUT /{proxy+}': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'PATCH /{proxy+}': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'DELETE /{proxy+}': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'HEAD /{proxy+}': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
     });
+    expect(Object.keys(api.RouteSettings).slice(1)).toEqual(CATCH_ALL_ROUTE_KEYS);
   });
 
   it('hosts the site and the two apps on Amplify apps with no Git provider, the rules and the headers of section 8.4', () => {
@@ -379,18 +388,55 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
     }
   });
 
-  it('routes exactly the rows of api/src/routes.ts to the three functions', () => {
-    const events = Object.entries(FUNCTIONS).flatMap(([id, fn]) =>
-      Object.values<Json>(props(id).Events).map((event) => {
-        expect(event.Type).toBe('HttpApi');
-        expect(event.Properties.ApiId).toEqual({ Ref: 'HttpApi' });
-        return `${event.Properties.Method} ${event.Properties.Path} ${fn.name}`;
-      }),
+  /** Every HttpApi event of the three functions, with the function it is on. */
+  const httpEvents = () =>
+    Object.entries(FUNCTIONS).flatMap(([id, fn]) =>
+      Object.entries<Json>(props(id).Events).map(([name, event]) => ({ id, name, fn: fn.name, event })),
     );
-    expect(events.sort()).toEqual(routes.map((route) => `${route.method} ${route.path} ${route.function}`).sort());
+
+  it('routes exactly the rows of api/src/routes.ts and the six catch-all routes to the three functions', () => {
+    const events = httpEvents().map(({ fn, event }) => {
+      expect(event.Type).toBe('HttpApi');
+      // ApiId, Method and Path and nothing else: an event with no Path and no
+      // Method would be the API's $default route
+      // (https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-function-httpapi.html).
+      expect(event.Properties).toEqual({ ApiId: { Ref: 'HttpApi' }, Method: expect.any(String), Path: expect.any(String) });
+      return `${event.Properties.Method} ${event.Properties.Path} ${fn}`;
+    });
+    const catchAll = CATCH_ALL_ROUTE_KEYS.map((key) => `${key} ${CATCH_ALL_FUNCTION}`);
+    expect(events.sort()).toEqual([...routes.map((route) => `${route.method} ${route.path} ${route.function}`), ...catchAll].sort());
     expect(resourcesOfType(doc(), 'AWS::Serverless::Function').map(([id]) => id).sort()).toEqual(
       Object.keys(FUNCTIONS).sort(),
     );
+    expect(resourcesOfType(doc(), 'AWS::ApiGatewayV2::Route')).toEqual([]);
+  });
+
+  it('puts the six catch-all routes, GET, POST, PUT, PATCH, DELETE and HEAD on /{proxy+}, on the auth function only', () => {
+    const greedy = httpEvents().filter(({ event }) => String(event.Properties.Path).includes('+'));
+    expect(greedy.map(({ id, name, event }) => [id, name, event.Properties.Method, event.Properties.Path])).toEqual([
+      ['AuthFunction', 'CatchAllGet', 'GET', '/{proxy+}'],
+      ['AuthFunction', 'CatchAllPost', 'POST', '/{proxy+}'],
+      ['AuthFunction', 'CatchAllPut', 'PUT', '/{proxy+}'],
+      ['AuthFunction', 'CatchAllPatch', 'PATCH', '/{proxy+}'],
+      ['AuthFunction', 'CatchAllDelete', 'DELETE', '/{proxy+}'],
+      ['AuthFunction', 'CatchAllHead', 'HEAD', '/{proxy+}'],
+    ]);
+    expect(CATCH_ALL_FUNCTION).toBe(FUNCTIONS.AuthFunction.name);
+  });
+
+  it('has no event of any function for OPTIONS, ANY or $default, so API Gateway answers every CORS preflight itself', () => {
+    // "API Gateway automatically sends a response to preflight OPTIONS
+    // requests, even if there isn't an OPTIONS route configured for your API",
+    // and the $default route and an ANY route take OPTIONS requests too
+    // (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html,
+    // https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-routes.html).
+    for (const { id, name, event } of httpEvents()) {
+      const method = String(event.Properties?.Method).toUpperCase();
+      expect(['OPTIONS', 'ANY'], `${id}.${name}`).not.toContain(method);
+      expect(event.Properties?.Path, `${id}.${name}`).toEqual(expect.stringMatching(/^\//));
+      expect(event.Properties?.Method, `${id}.${name}`).toEqual(expect.stringMatching(/^[A-Z]+$/));
+    }
+    expect(JSON.stringify(doc())).not.toMatch(/"\$default"|x-amazon-apigateway-any-method|"options"|"OPTIONS"|"ANY"|"any"/);
   });
 
   it('bundles each function from api/dist with its own role and a log group that keeps 90 days', () => {

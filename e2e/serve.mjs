@@ -16,6 +16,8 @@
  * - a path with no file with that app's 404.html as the body and status 404,
  *   at the address asked for and with no redirect, as the app's last rule,
  *   /<*> to /404.html with status 404-200 (a 404 rewrite), answers;
+ *   a missing page address without its slash, such as /no-such-page, gets
+ *   that 404 directly, where Amplify first sends a 301 to /no-such-page/;
  * - every answer with that app's custom headers of section 8.4: the security
  *   headers on every path; Strict-Transport-Security with includeSubDomains
  *   for all three apps; X-Robots-Tag on every answer of the two apps, and on

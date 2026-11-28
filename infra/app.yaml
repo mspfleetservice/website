@@ -323,8 +323,29 @@ Resources:
       DefaultRouteSettings:
         ThrottlingRateLimit: 5
         ThrottlingBurstLimit: 10
+      # The upload route and the six catch-all routes (AuthFunction's events)
+      # are throttled below the default: a route's own settings override it.
+      # No caller needs the catch-all routes, which only answer 404.
       RouteSettings:
         "POST /api/admin/customers/{customerId}/receipts":
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+        "GET /{proxy+}":
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+        "POST /{proxy+}":
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+        "PUT /{proxy+}":
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+        "PATCH /{proxy+}":
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+        "DELETE /{proxy+}":
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+        "HEAD /{proxy+}":
           ThrottlingRateLimit: 1
           ThrottlingBurstLimit: 2
 
@@ -559,7 +580,9 @@ Resources:
       RetentionInDays: 90
 
   # The three functions, bundled ahead of time into api/dist/<name>/. Their
-  # events are exactly the rows of api/src/routes.ts.
+  # events are exactly the rows of api/src/routes.ts, and six more: its
+  # catch-all routes, one for each of GET, POST, PUT, PATCH, DELETE and HEAD
+  # on /{proxy+}, on the function routes.ts names for them.
   AuthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -606,6 +629,52 @@ Resources:
             ApiId: !Ref HttpApi
             Method: GET
             Path: /api/me
+        # The catch-all routes: a GET, POST, PUT, PATCH, DELETE or HEAD request
+        # below the root that no route above or below matches takes the greedy
+        # route of its method, because API Gateway picks a full match before a
+        # greedy one
+        # (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-routes.html).
+        # There is none for OPTIONS, none for ANY and no $default route, so
+        # no route matches an OPTIONS request and API Gateway answers every
+        # CORS preflight itself
+        # (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html).
+        # Each has its own throttle in the API's RouteSettings.
+        CatchAllGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /{proxy+}
+        CatchAllPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /{proxy+}
+        CatchAllPut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: PUT
+            Path: /{proxy+}
+        CatchAllPatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: PATCH
+            Path: /{proxy+}
+        CatchAllDelete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: DELETE
+            Path: /{proxy+}
+        CatchAllHead:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: HEAD
+            Path: /{proxy+}
 
   CustomerFunction:
     Type: AWS::Serverless::Function

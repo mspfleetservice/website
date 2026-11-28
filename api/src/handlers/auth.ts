@@ -18,6 +18,12 @@
  * page of the app the route belongs to, `https://{PortalDomain}/…` or
  * `https://{AdminDomain}/…`. Sign-out and `GET /api/me` act for the app
  * their `Origin` names.
+ *
+ * This function also takes the HTTP API's six catch-all routes, such as
+ * `GET /{proxy+}`: every `GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `HEAD`
+ * request that no route matches (`CATCH_ALL_FUNCTION` in routes.ts). No
+ * handler serves them, so the router answers them 404 `not_found` before it
+ * reads anything.
  */
 import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 import { getConfig, type Config, type PoolConfig } from '../config.ts';

@@ -3,7 +3,9 @@
  * path either document names, in backticks or as a relative link, exists; a
  * file named without its folder exists in one of the source folders. The
  * folders a build or a test run writes are exempt, and so is the one folder
- * the photo runbook creates. Neither document carries a date or a year.
+ * the photo runbook creates. Neither document carries a date or a year, nor
+ * the wording of a change log, such as "acceptance run", "was found" or
+ * "found that": each describes how things are, not how they got there.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -65,6 +67,12 @@ const datePatterns: RegExp[] = [
   /\b(?:as of|prepared on|last updated|updated on|effective date)\b/i,
 ];
 
+/** The wording of a change log, which a description of how things are never needs. */
+const changelogPatterns: RegExp[] = [/\bacceptance run\b/i, /\bwas found\b/i, /\bfound that\b/i];
+
+const changelogLines = (text: string): string[] =>
+  text.split('\n').filter((line) => changelogPatterns.some((pattern) => pattern.test(line)));
+
 describe.each(documents)('%s', (document) => {
   const text = read(document);
 
@@ -79,6 +87,21 @@ describe.each(documents)('%s', (document) => {
   it('carries no date and no year', () => {
     const lines = text.split('\n');
     expect(lines.filter((line) => datePatterns.some((pattern) => pattern.test(line)))).toEqual([]);
+  });
+
+  it('carries no change-log wording', () => {
+    expect(changelogLines(text)).toEqual([]);
+  });
+});
+
+describe('the change-log check', () => {
+  it('finds each phrase in any letter case', () => {
+    const samples = ['The acceptance run showed it.', 'It was found on msp-dev.', 'A check found that it fails.', 'AN ACCEPTANCE RUN'];
+    expect(changelogLines(samples.join('\n'))).toEqual(samples);
+  });
+
+  it('finds nothing in other words that hold the same letters', () => {
+    expect(changelogLines(['the acceptance runs', 'This item was not found.', 'It was founded here.', 'an unfound thatch'].join('\n'))).toEqual([]);
   });
 });
 

@@ -4,7 +4,10 @@
  * `api/src/routes.ts`, and runs the steps every route shares, in this order:
  *
  * 1. A routeKey that is not one of this function's routes → 404 `not_found`,
- *    the answer a route of the other role gets too (D23).
+ *    the answer a route of the other role gets too (D23). So is each
+ *    catch-all routeKey of routes.ts, such as `GET /{proxy+}`, which no row
+ *    has: a request no route matches gets it before the body, a cookie or
+ *    the store is read.
  * 2. The authorization rule of `authorize.ts`: a route of role `none` reads
  *    nothing; every other route runs the session check of section 4.2 first,
  *    and a refused session is answered before anything else is read or

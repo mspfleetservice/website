@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { manualClock } from '../../src/lib/clock.ts';
+import { CATCH_ALL_ROUTE_KEYS } from '../../src/routes.ts';
 import {
   AUDIT_EVENTS,
   LOG_FIELDS,
@@ -160,6 +161,11 @@ describe('write', () => {
     ['requestId', ''],
     ['route', 'GET /api/receipts/0b7f4a3e-2c1d-4e5f-8a9b-1c2d3e4f5a6b/file'],
     ['route', 1],
+    ['route', '$default'],
+    ['route', 'OPTIONS /{proxy+}'],
+    ['route', 'ANY /{proxy+}'],
+    ['route', 'GET /api/no-such'],
+    ['route', 'GET /{proxy+}/api/no-such'],
     ['status', 99],
     ['status', 600],
     ['status', 200.5],
@@ -192,6 +198,12 @@ describe('write', () => {
       if (typeof value === 'string' && value !== '') expect((error as Error).message).not.toContain(value);
     }
     expect(lines).toEqual([]);
+  });
+
+  it('accepts each catch-all routeKey as a route, a template that holds no part of the path', () => {
+    const { lines, log } = collect();
+    for (const route of CATCH_ALL_ROUTE_KEYS) log.write({ level: 'info', event: 'request', route, status: 404 });
+    expect(lines.map((line) => (JSON.parse(line) as { route: string }).route)).toEqual(CATCH_ALL_ROUTE_KEYS);
   });
 
   it('accepts an IPv6 viewer address and every status from 100 to 599', () => {

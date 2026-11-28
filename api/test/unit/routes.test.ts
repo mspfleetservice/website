@@ -1,14 +1,22 @@
 /**
  * The route table holds exactly the routes of the API, each with its
  * function, role and kind, and its lookups find each route by the routeKey
- * API Gateway sends and nothing else.
+ * API Gateway sends and nothing else. The six catch-all routes, one for each
+ * of `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `HEAD` on `/{proxy+}`, are no
+ * rows of it, and go to the auth function.
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  CATCH_ALL_FUNCTION,
+  CATCH_ALL_METHODS,
+  CATCH_ALL_PATH,
+  CATCH_ALL_ROUTE_KEYS,
   findRoute,
+  isCatchAllRouteKey,
   routeKey,
   routes,
   routesOf,
+  type CatchAllRouteKey,
   type Route,
   type RouteFunction,
   type RouteKey,
@@ -148,5 +156,61 @@ describe('routesOf', () => {
     const first = routesOf('admin');
     first.pop();
     expect(routesOf('admin')).toHaveLength(9);
+  });
+});
+
+describe('the catch-all routes', () => {
+  it('are one route for each of GET, POST, PUT, PATCH, DELETE and HEAD, on the greedy path /{proxy+}', () => {
+    expect(CATCH_ALL_METHODS).toEqual(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
+    expect(CATCH_ALL_PATH).toBe('/{proxy+}');
+    expect(CATCH_ALL_ROUTE_KEYS).toEqual(['GET /{proxy+}', 'POST /{proxy+}', 'PUT /{proxy+}', 'PATCH /{proxy+}', 'DELETE /{proxy+}', 'HEAD /{proxy+}']);
+    expect(CATCH_ALL_METHODS).not.toContain('OPTIONS');
+    expect(CATCH_ALL_METHODS).not.toContain('ANY');
+  });
+
+  it('cannot be changed by a caller', () => {
+    expect(Object.isFrozen(CATCH_ALL_METHODS)).toBe(true);
+    expect(Object.isFrozen(CATCH_ALL_ROUTE_KEYS)).toBe(true);
+  });
+
+  it('types CatchAllRouteKey as exactly the six keys (checked by tsc -p api)', () => {
+    expectTypeOf<'GET /{proxy+}'>().toExtend<CatchAllRouteKey>();
+    expectTypeOf<'HEAD /{proxy+}'>().toExtend<CatchAllRouteKey>();
+    expectTypeOf<'OPTIONS /{proxy+}'>().not.toExtend<CatchAllRouteKey>();
+    expectTypeOf<'ANY /{proxy+}'>().not.toExtend<CatchAllRouteKey>();
+    expectTypeOf<'$default'>().not.toExtend<CatchAllRouteKey>();
+  });
+
+  it('have routeKeys that no row has', () => {
+    for (const key of CATCH_ALL_ROUTE_KEYS) {
+      expect(findRoute(key)).toBeUndefined();
+      expect(routes.map(routeKey)).not.toContain(key);
+    }
+  });
+
+  it('are found by exactly their six routeKeys', () => {
+    for (const key of CATCH_ALL_ROUTE_KEYS) expect(isCatchAllRouteKey(key)).toBe(true);
+    for (const key of [
+      '$default',
+      'OPTIONS /{proxy+}',
+      'ANY /{proxy+}',
+      'get /{proxy+}',
+      'GET /{proxy+} ',
+      'GET /{proxy}',
+      'GET /api/{proxy+}',
+      'GET /api/me',
+      '/{proxy+}',
+      '',
+      'length',
+      'constructor',
+    ]) {
+      expect(isCatchAllRouteKey(key), key).toBe(false);
+    }
+  });
+
+  it('go to the auth function, the one that already takes signed-out requests', () => {
+    expect(CATCH_ALL_FUNCTION).toBe('auth');
+    expect(routesOf(CATCH_ALL_FUNCTION).some((route) => route.role === 'none')).toBe(true);
+    expect(routes.filter((route) => route.role === 'none').every((route) => route.function === CATCH_ALL_FUNCTION)).toBe(true);
   });
 });

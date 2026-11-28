@@ -57,6 +57,8 @@ describe('createRouter', () => {
     ['a routeKey no route has', 'GET /api/receipts/all'],
     ['the route of another function', 'GET /api/me'],
     ['the $default route', '$default'],
+    ['the catch-all route of GET', 'GET /{proxy+}'],
+    ['the catch-all route of HEAD', 'HEAD /{proxy+}'],
   ])('answers %s with 404 not_found and reads nothing', async (_name, key) => {
     const d = await deps();
     const response = await createRouter('customer', customerTable(), d)(eventFor(key));

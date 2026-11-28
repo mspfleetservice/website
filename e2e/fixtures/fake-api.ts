@@ -4,15 +4,16 @@
  * https://{ApiDomain}/api/* through page.route, so no AWS is needed. It
  * knows the routes from api/src/routes.ts, the table the real router uses,
  * and answers only those: a request to any other path is recorded as
- * unknown, and a route the test gave no answer for is recorded as
- * unanswered; the test fixture fails the test on either.
+ * unknown and answered 404 `not_found`, as the function behind the API's
+ * catch-all routes answers it, and a route the test gave no answer for is
+ * recorded as unanswered; the test fixture fails the test on either.
  *
  * Each answer carries Access-Control-Allow-Origin with the origin of the app
  * under test, the calling page's own, and Access-Control-Allow-Credentials:
- * true, and a preflight OPTIONS
- * request gets 204 with the allowed headers and methods of the API's CORS rule
- * (section 8.4), so the browser's CORS checks pass as they do against API
- * Gateway. The answer bodies are typed with the response types of
+ * true, and a preflight OPTIONS request on any path gets 204 with the
+ * allowed headers and methods of the API's CORS rule (section 8.4), as API
+ * Gateway answers every preflight itself, so the browser's CORS checks pass
+ * as they do against it. The answer bodies are typed with the response types of
  * api/src/contract.ts.
  */
 import type { Page, Route as PlaywrightRoute } from '@playwright/test';
@@ -96,7 +97,7 @@ export const noAnswer: Reply<never> = { kind: 'no-answer' };
 /** The errors the tests use most. */
 export const errors = {
   signedOut: { code: 'signed_out', message: 'Sign in to continue.' },
-  notFound: { code: 'not_found', message: 'Not found.' },
+  notFound: { code: 'not_found', message: 'This item was not found.' },
   server: { code: 'server_error', message: 'Something went wrong on our side.' },
 } as const satisfies Record<string, ApiError>;
 

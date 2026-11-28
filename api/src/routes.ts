@@ -9,6 +9,18 @@
  * `customer` and `admin` need a session of that role. A fetch route must pass
  * the CSRF header checks; a navigation route is a top-level navigation, which
  * carries no custom header, and skips them.
+ *
+ * Beside the table, the HTTP API has six catch-all routes, one for each of
+ * `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `HEAD` on the greedy path
+ * `/{proxy+}`, which take every request of that method, on a path below the root, that no row matches:
+ * API Gateway picks a full match before a greedy match
+ * (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-routes.html).
+ * They are not rows, because nothing serves them: the function named below
+ * takes them, and answers them 404 `not_found`, as a missing item, before it
+ * reads anything. No route has the method `OPTIONS` or `ANY`, and the API has
+ * no `$default` route, so no route matches an `OPTIONS` request and API
+ * Gateway answers every CORS preflight itself
+ * (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html).
  */
 import type { SessionRole } from './contract.ts';
 
@@ -120,3 +132,41 @@ export function findRoute(key: string): Route | undefined {
 export function routesOf(fn: RouteFunction): Route[] {
   return routes.filter((route) => route.function === fn);
 }
+
+/**
+ * The methods of the catch-all routes. `OPTIONS` is not one of them, so API
+ * Gateway answers every CORS preflight itself, and a request of a method
+ * none of them names gets API Gateway's own answer for a request no route
+ * matches, `{"message":"Not Found"}`.
+ */
+export const CATCH_ALL_METHODS = Object.freeze(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const);
+
+/** The greedy path of the catch-all routes, which catches every path below the root. */
+export const CATCH_ALL_PATH = '/{proxy+}';
+
+/** The routeKey of a catch-all route, such as `GET /{proxy+}`. */
+export type CatchAllRouteKey = `${(typeof CATCH_ALL_METHODS)[number]} ${typeof CATCH_ALL_PATH}`;
+
+/**
+ * The routeKeys API Gateway writes into the event of a request that took a
+ * catch-all route. The request line logs them in place of a route: each is a
+ * template, so a log line never holds the path or the query that was asked
+ * for.
+ */
+export const CATCH_ALL_ROUTE_KEYS: readonly CatchAllRouteKey[] = Object.freeze(
+  CATCH_ALL_METHODS.map((method): CatchAllRouteKey => `${method} ${CATCH_ALL_PATH}`),
+);
+
+/** True for exactly the six catch-all routeKeys, as API Gateway writes them. */
+export function isCatchAllRouteKey(key: string): key is CatchAllRouteKey {
+  return (CATCH_ALL_ROUTE_KEYS as readonly string[]).includes(key);
+}
+
+/**
+ * The function that takes the catch-all routes: `auth`, the only one with
+ * routes of role `none`, so it already takes signed-out requests, and the
+ * one whose role reads the least: single items by key, never a `Query` and
+ * never a receipt file. The template's six catch-all events are on this
+ * function.
+ */
+export const CATCH_ALL_FUNCTION: RouteFunction = 'auth';

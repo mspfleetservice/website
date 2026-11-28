@@ -14,7 +14,7 @@
  * embedded metric format: namespace `SiteApp`, no dimensions, value 1
  * (https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Embedded_Metric_Format_Specification.html).
  */
-import { routes, routeKey } from '../routes.ts';
+import { CATCH_ALL_ROUTE_KEYS, routes, routeKey } from '../routes.ts';
 import { isUuidV4 } from './keys.ts';
 import { systemClock, type Clock } from './clock.ts';
 
@@ -47,7 +47,7 @@ export interface LogFields {
   event?: LogEvent;
   /** The API Gateway request ID. */
   requestId?: string;
-  /** The routeKey, such as `GET /api/receipts/{receiptId}/file`: the template, never the filled-in path. */
+  /** The routeKey, such as `GET /api/receipts/{receiptId}/file`, or a catch-all one such as `GET /{proxy+}`: the template, never the filled-in path. */
   route?: string;
   status?: number;
   latencyMs?: number;
@@ -99,7 +99,7 @@ export interface Logger {
 const levels: ReadonlySet<string> = new Set(['info', 'warn', 'error']);
 const events: ReadonlySet<string> = new Set([...AUDIT_EVENTS, 'request', 'partial_create']);
 const roles: ReadonlySet<string> = new Set(['customer', 'admin']);
-const routeKeys: ReadonlySet<string> = new Set(routes.map(routeKey));
+const routeKeys: ReadonlySet<string> = new Set([...routes.map(routeKey), ...CATCH_ALL_ROUTE_KEYS]);
 
 /** API Gateway request IDs, such as `JKJaXmPLvHcESHA=`: letters, digits and `+ / = _ . -`. */
 const REQUEST_ID = /^[A-Za-z0-9+/=_.-]{1,128}$/;

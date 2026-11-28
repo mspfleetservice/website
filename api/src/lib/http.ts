@@ -21,7 +21,7 @@ import type {
   ValidatedField,
 } from '../contract.ts';
 import type { Config, PoolConfig } from '../config.ts';
-import { findRoute, routeKey, type Route } from '../routes.ts';
+import { findRoute, isCatchAllRouteKey, routeKey, type Route } from '../routes.ts';
 import { systemClock, type Clock } from './clock.ts';
 import { errorNameOf, isLoggable, logger as defaultLogger, type LogFields, type Logger } from './log.ts';
 
@@ -452,7 +452,11 @@ function writeLine(log: Logger, fields: LogFields, serverError: boolean): void {
  * Wraps a function's handler in the rules every request follows:
  *
  * 1. A fetch route whose CSRF or origin checks fail answers 400
- *    `bad_request` before the handler runs.
+ *    `bad_request` before the handler runs. A request whose routeKey is
+ *    exactly one of the catch-all routeKeys of routes.ts, such as
+ *    `GET /{proxy+}`, which only API Gateway sets, skips the checks: no
+ *    router has a handler for it, so each answers it 404 `not_found`,
+ *    whatever it carries. Any other routeKey no route has gets the checks.
  * 2. One `try`/`catch` around the handler. The catch logs only
  *    `errorCode` and the error's `name`, never its message or stack, and adds
  *    1 to `ServerErrors`. A fetch route then answers 500 `server_error`, a
@@ -461,9 +465,10 @@ function writeLine(log: Logger, fields: LogFields, serverError: boolean): void {
  *    to 599 (https://www.rfc-editor.org/rfc/rfc9110#section-15) counts as
  *    thrown.
  * 3. Every response carries the security headers.
- * 4. One `request` line per request, with the route template, status and
- *    latency; a 5xx answer adds 1 to `ServerErrors`, unless the catch already
- *    counted it.
+ * 4. One `request` line per request, with the route template (the
+ *    catch-all routeKey for a request that took a catch-all route), status
+ *    and latency; a 5xx answer adds 1 to `ServerErrors`, unless the catch
+ *    already counted it.
  *
  * Logging cannot make it fail (see `writeLine`), so it always answers.
  */
@@ -473,9 +478,10 @@ export function wrapHandler(handler: Handler, options: HandlerOptions): Handler 
   return async (event) => {
     const started = clock.now();
     const route = findRoute(event.routeKey);
+    const catchAll = isCatchAllRouteKey(event.routeKey) ? event.routeKey : undefined;
     let result: HttpResponse;
     let counted = false;
-    if (!passesRequestChecks(event, route, options.origins)) {
+    if (catchAll === undefined && !passesRequestChecks(event, route, options.origins)) {
       result = errorResponse(apiError('bad_request'));
     } else {
       try {
@@ -506,7 +512,7 @@ export function wrapHandler(handler: Handler, options: HandlerOptions): Handler 
       level: result.statusCode >= 500 ? 'error' : 'info',
       event: 'request',
       requestId: isLoggable('requestId', requestId) ? requestId : undefined,
-      route: route === undefined ? undefined : routeKey(route),
+      route: catchAll ?? (route === undefined ? undefined : routeKey(route)),
       status: result.statusCode,
       latencyMs: Math.max(0, clock.now() - started),
       viewerIp: isLoggable('viewerIp', http.sourceIp) ? http.sourceIp : undefined,

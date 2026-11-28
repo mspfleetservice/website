@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../../src/config.ts';
 import type { SessionRole } from '../../src/contract.ts';
-import { routeKey, routes, type Route } from '../../src/routes.ts';
+import { CATCH_ALL_ROUTE_KEYS, routeKey, routes, type Route } from '../../src/routes.ts';
 import { manualClock } from '../../src/lib/clock.ts';
 import { createLogger, serverErrorMetric, type Logger } from '../../src/lib/log.ts';
 import {
@@ -650,6 +650,87 @@ describe('wrapHandler', () => {
     );
     expect(parsed()[0]).not.toHaveProperty('route');
     expect(parsed()[0]).toMatchObject({ level: 'info', status: 404 });
+  });
+
+  describe('the catch-all routes', () => {
+    /** An event with this routeKey and method and none of the CSRF headers: no Origin, no X-Portal-Request. */
+    const bare = (key: string, method = 'GET'): HttpEvent => ({ ...request(`${method} /api/no-such`), routeKey: key });
+
+    it.each([
+      '$default',
+      'OPTIONS /{proxy+}',
+      'ANY /{proxy+}',
+      'TRACE /{proxy+}',
+      'get /{proxy+}',
+      'Get /{proxy+}',
+      'GET /{proxy+} ',
+      ' GET /{proxy+}',
+      'GET  /{proxy+}',
+      'GET /{proxy}',
+      'GET /{proxy+}/x',
+      'GET /api/{proxy+}',
+      'GET /api/no-such',
+      'GET',
+      '/{proxy+}',
+      '',
+    ])('gives the routeKey %j the checks of every other request: 400 bad_request, and the handler is not called', async (key) => {
+      for (const method of ['GET', 'OPTIONS']) {
+        const { clock, logger, parsed } = collector();
+        const handler = vi.fn(async () => errorResponse(apiError('not_found')));
+        const response = await wrapHandler(handler, { origins: prodConfig, logger, clock })(bare(key, method));
+        expect(response.statusCode).toBe(400);
+        expect(JSON.parse(response.body as string)).toEqual({ error: { code: 'bad_request', message: 'The request could not be read.' } });
+        expect(handler).not.toHaveBeenCalled();
+        expect(parsed()).toHaveLength(1);
+        expect(parsed()[0]).not.toHaveProperty('route');
+      }
+    });
+
+    it.each(CATCH_ALL_ROUTE_KEYS)('passes a request whose routeKey is exactly %s to the handler without the checks, and logs that routeKey', async (key) => {
+      const { clock, logger, parsed } = collector();
+      const handler = vi.fn(async () => errorResponse(apiError('not_found')));
+      const event = bare(key, key.split(' ')[0]);
+      const response = await wrapHandler(handler, { origins: prodConfig, logger, clock })(event);
+      expect(handler).toHaveBeenCalledWith(event);
+      expect(response.statusCode).toBe(404);
+      expectSecurityHeaders(response);
+      expect(parsed()).toEqual([
+        { level: 'info', event: 'request', requestId: 'JKJaXmPLvHcESHA=', route: key, status: 404, latencyMs: 0, viewerIp: '203.0.113.7' },
+      ]);
+    });
+
+    it.each(['OPTIONS', 'options', 'HEAD', 'POST'])('has no answer of its own for a catch-all request of the method %s: the handler answers it', async (method) => {
+      const { clock, logger, parsed } = collector();
+      const handler = vi.fn(async () => errorResponse(apiError('not_found')));
+      const response = await wrapHandler(handler, { origins: prodConfig, logger, clock })(bare('GET /{proxy+}', method));
+      expect(handler).toHaveBeenCalledOnce();
+      expect(response.statusCode).toBe(404);
+      expect(JSON.parse(response.body as string)).toEqual({ error: { code: 'not_found', message: 'This item was not found.' } });
+      expect(parsed()[0]).toMatchObject({ route: 'GET /{proxy+}', status: 404 });
+    });
+
+    it('logs the routeKey, never the path, of a catch-all request whose handler fails', async () => {
+      const { clock, logger, parsed } = collector();
+      const response = await wrapHandler(throwing(new RangeError('x')), { origins: prodConfig, logger, clock })({
+        ...bare('DELETE /{proxy+}', 'DELETE'),
+        rawPath: '/api/quokka-ledger',
+      });
+      expect(response.statusCode).toBe(500);
+      expect(response.headers['Content-Type']).toBe(JSON_CONTENT_TYPE);
+      expect(parsed().map((line) => line.route)).toEqual([undefined, 'DELETE /{proxy+}']);
+      expect(JSON.stringify(parsed())).not.toContain('quokka');
+    });
+
+    it('runs the checks for an OPTIONS request on a route of the table, and the handler of a route that passes them', async () => {
+      const { clock, logger } = collector();
+      const handler = vi.fn(async () => noContent());
+      const wrapped = wrapHandler(handler, { origins: prodConfig, logger, clock });
+      const event = (headers: Record<string, string>): HttpEvent => ({ ...request(me, headers), requestContext: { ...request(me).requestContext, http: { method: 'OPTIONS', path: '/api/me', sourceIp: '203.0.113.7' } } });
+      expect((await wrapped(event({}))).statusCode).toBe(400);
+      expect(handler).not.toHaveBeenCalled();
+      expect((await wrapped(event(goodHeaders(prodPortal)))).statusCode).toBe(204);
+      expect(handler).toHaveBeenCalledOnce();
+    });
   });
 
   it('adds 1 to ServerErrors once for a 5xx answer the handler returns', async () => {

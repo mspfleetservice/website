@@ -283,9 +283,10 @@ export function showFieldErrors(
     first ??= input;
   }
   if (first === undefined) return false;
-  first.focus();
-  // Safari does not bring a file input into view when a script focuses it.
-  // The field's scroll margin keeps it clear of the sticky header.
+  // One scroll, made by scrollIntoView, which honors the field's scroll margin
+  // and so keeps it clear of the sticky header. Focus alone scrolls without
+  // that margin, and Safari does not scroll to a file input it focuses at all.
+  first.focus({ preventScroll: true });
   first.scrollIntoView({ block: 'nearest' });
   return true;
 }

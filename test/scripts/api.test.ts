@@ -355,9 +355,11 @@ describe('showFieldErrors', () => {
     const phone = byId<HTMLInputElement>(document, 'phone');
     const intoView = vi.spyOn(email, 'scrollIntoView');
     const phoneIntoView = vi.spyOn(phone, 'scrollIntoView');
+    const focus = vi.spyOn(email, 'focus');
     const shown = showFieldErrors(document, fields, { phone: 'Enter a phone number, or leave it empty.', email: 'Enter a valid email address, like name@example.com.' });
     expect(shown).toBe(true);
-    // The first field in error is brought into view, for a browser that does not do it on focus.
+    // The first field in error takes focus without a scroll of its own and is then brought into view once.
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
     expect(intoView.mock.calls).toEqual([[{ block: 'nearest' }]]);
     expect(phoneIntoView).not.toHaveBeenCalled();
     const error = byId(document, 'email-error');

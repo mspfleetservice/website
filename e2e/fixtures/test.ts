@@ -144,20 +144,13 @@ export async function expectFocusedInView(target: Locator): Promise<void> {
           const top = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
           const box = element.getBoundingClientRect();
           // Layout is in fractions of a pixel and scrolling is in whole pixels, so allow one pixel either way.
-          const inView = box.top >= top - 1 && box.bottom <= window.innerHeight + 1;
-          // The numbers travel with the answer, so a failure shows where the field was.
-          return {
-            inView,
-            fieldTop: Math.round(box.top),
-            fieldBottom: Math.round(box.bottom),
-            headerBottom: Math.round(top),
-            windowHeight: window.innerHeight,
-            scrollY: Math.round(window.scrollY),
-          };
+          if (box.top >= top - 1 && box.bottom <= window.innerHeight + 1) return 'in view';
+          // The numbers are the answer, so a failure shows where the field was.
+          return `field ${Math.round(box.top)} to ${Math.round(box.bottom)}, header ends at ${Math.round(top)}, window ${window.innerHeight} high, scrolled ${Math.round(window.scrollY)}`;
         }),
       { message: 'the focused field must be in view below the sticky header' },
     )
-    .toMatchObject({ inView: true });
+    .toBe('in view');
 }
 
 /**

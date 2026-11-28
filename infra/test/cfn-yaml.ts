@@ -88,19 +88,13 @@ export interface EnvTemplates {
 /**
  * Reads every rendered template of both environments from `dir`, or, when
  * `dir` is undefined or empty, renders them into a temporary folder first.
- * `envDir` names another folder of environment files, such as a fixture
- * folder under infra/test/fixtures/env/; the render and the returned
- * environment files then come from it.
  */
-export async function loadTemplates(
-  dir = process.env.TEST_INFRA_DIR,
-  envDir?: string,
-): Promise<Record<SiteEnvName, EnvTemplates>> {
+export async function loadTemplates(dir = process.env.TEST_INFRA_DIR): Promise<Record<SiteEnvName, EnvTemplates>> {
   let root = dir;
   let scratch: string | undefined;
   if (root === undefined || root === '') {
     scratch = await mkdtemp(join(tmpdir(), 'site-render-'));
-    await render(scratch, envDir === undefined ? {} : { envDir });
+    await render(scratch);
     root = scratch;
   }
   try {
@@ -113,7 +107,7 @@ export async function loadTemplates(
           }),
         );
         const templates = Object.fromEntries(pairs) as Record<TemplateName, Rendered>;
-        return [envName, { env: readSiteEnv(envName, envDir), templates }] as const;
+        return [envName, { env: readSiteEnv(envName), templates }] as const;
       }),
     );
     return Object.fromEntries(entries) as Record<SiteEnvName, EnvTemplates>;

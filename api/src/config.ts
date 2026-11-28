@@ -15,8 +15,7 @@ export interface PoolConfig {
   readonly clientId: string;
   /**
    * The managed-login host the API sends people to: `{CustomerLoginDomain}`
-   * or `{AdminLoginDomain}`, or, while the environment still has the prefix
-   * domains, `<prefix>.auth.us-east-1.amazoncognito.com` (section 8.1).
+   * or `{AdminLoginDomain}` (section 8.1).
    */
   readonly loginDomain: string;
   /**

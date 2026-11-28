@@ -24,8 +24,8 @@ const audits = (w: World): Record<string, unknown>[] =>
 
 describe('poolLogout', () => {
   it('names the pool’s /logout with its client and the page to return to', () => {
-    expect(poolLogout({ loginDomain: 'example-pool.auth.us-east-1.amazoncognito.com', clientId: 'client1' }, `${portal}/signed-out/`)).toBe(
-      'https://example-pool.auth.us-east-1.amazoncognito.com/logout?client_id=client1&logout_uri=https%3A%2F%2Fportal.dev.mspfleetservice.com%2Fsigned-out%2F',
+    expect(poolLogout({ loginDomain: 'auth.portal.example.com', clientId: 'client1' }, `${portal}/signed-out/`)).toBe(
+      'https://auth.portal.example.com/logout?client_id=client1&logout_uri=https%3A%2F%2Fportal.dev.mspfleetservice.com%2Fsigned-out%2F',
     );
   });
 });

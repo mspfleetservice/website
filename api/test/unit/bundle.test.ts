@@ -152,10 +152,10 @@ const configuration = {
   API_ORIGIN: 'https://api.example.com',
   CUSTOMER_POOL_ID: 'us-east-1_SampleCust',
   CUSTOMER_CLIENT_ID: '1example23456789customer',
-  CUSTOMER_LOGIN_DOMAIN: 'sample-customers.auth.us-east-1.amazoncognito.com',
+  CUSTOMER_LOGIN_DOMAIN: 'auth.portal.example.com',
   ADMIN_POOL_ID: 'us-east-1_SampleStaff',
   ADMIN_CLIENT_ID: '1example23456789staff',
-  ADMIN_LOGIN_DOMAIN: 'sample-staff.auth.us-east-1.amazoncognito.com',
+  ADMIN_LOGIN_DOMAIN: 'auth.admin.example.com',
   AWS_REGION: 'us-east-1',
 };
 

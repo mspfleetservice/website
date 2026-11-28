@@ -2,10 +2,13 @@
  * Coverage counts every logic file and fails below 100%, in the site's config
  * and in the API's. The lists of counted and excluded files are written out
  * here entry for entry, so widening an exclusion needs a change to this test
- * too. The site's two projects keep the site build to the tests that read it.
+ * too. The site's two projects keep the site build to the tests that read it,
+ * and the built project builds each app itself, so the root build scripts
+ * (section 8.1 of the portal specification) are checked here as written.
  * The Playwright config's server, engines and viewports are the ones section
  * 9.3 of the portal specification fixes.
  */
+import { readFileSync } from 'node:fs';
 import type { PlaywrightTestConfig } from '@playwright/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configDefaults } from 'vitest/config';
@@ -16,7 +19,9 @@ const builtTests = [
   'test/options.test.ts',
   'test/not-found.test.ts',
   'test/csp.test.ts',
-  'test/private-pages.test.ts',
+  'test/app-pages.test.ts',
+  'test/site-build.test.ts',
+  'test/public-app.test.ts',
 ];
 
 const saved = process.env.COVERAGE_INCLUDE;
@@ -94,6 +99,19 @@ describe('the site config', () => {
     expect(unit.test?.include).toEqual(['test/**/*.test.ts', 'infra/test/**/*.test.ts']);
     expect(unit.test?.exclude).toEqual([...configDefaults.exclude, ...builtTests]);
     expect(unit.test?.globalSetup).toBeUndefined();
+  });
+});
+
+describe('the build scripts', () => {
+  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+
+  it('build all three apps, the site first, as section 8.1 writes them', () => {
+    expect(scripts.build).toBe('pnpm build:site && pnpm build:portal && pnpm build:admin');
+    for (const app of ['site', 'portal', 'admin']) {
+      expect(scripts[`build:${app}`]).toBe(`SITE_APP=${app} ASTRO_TELEMETRY_DISABLED=1 astro build`);
+    }
   });
 });
 

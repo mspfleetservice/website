@@ -1,21 +1,24 @@
 ---
 /**
- * /admin/customer/?id={customerId}, one customer (section 6.6 of the portal
- * specification). src/scripts/admin-customer.ts fills it: the heading, the
- * details and the login status sentence, the login actions, the upload
- * form's results, the receipt rows and the two confirmation dialogs. Each
- * dialog holds its question, then the action, then "Cancel". Without
- * JavaScript the customer stays hidden and the page says why.
+ * The admin app's /customer/?id={customerId}, one customer (section 6.6 of
+ * the portal specification). The sidebar's "Customers" entry marks it as the
+ * current section, not the current page, because this page is not the list
+ * itself. src/scripts/admin-customer.ts fills it: the heading, the details
+ * and the login status sentence, the login actions, the upload form's
+ * results, the receipt rows and the two confirmation dialogs. Each dialog
+ * holds its question, then the action, then "Cancel". "Back to customers"
+ * leads to the app's root. Without JavaScript the customer stays hidden and
+ * the page says why.
  */
-import { business } from '../../../data/business';
-import PrivatePage from '../../../layouts/PrivatePage.astro';
+import { business } from '../../../../data/business';
+import AppPage from '../../../../layouts/AppPage.astro';
 ---
-<PrivatePage title={`Customer | ${business.name}`} script="admin-customer" signedIn>
+<AppPage app="admin" current="customers" currentSection title={`Customer | ${business.name}`} script="admin-customer" signedIn>
   <h1 id="page-title" class="display section-title">Customer</h1>
   <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
   <div id="status" class="notice" role="status"></div>
   <div id="alert" class="notice" role="alert"></div>
-  <a id="back" class="text-link back" href="/admin/" hidden>Back to customers</a>
+  <a id="back" class="text-link back" href="/" hidden>Back to customers</a>
   <div id="customer" hidden>
     <dl class="details">
       <div><dt>Company</dt><dd id="c-company"></dd></div>
@@ -71,4 +74,4 @@ import PrivatePage from '../../../layouts/PrivatePage.astro';
       <button type="button" class="button button-outline-dark">Cancel</button>
     </div>
   </dialog>
-</PrivatePage>
+</AppPage>

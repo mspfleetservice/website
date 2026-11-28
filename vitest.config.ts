@@ -1,17 +1,19 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
- * The tests that read a built site through inject(). Only the built project
- * runs the global setup, which builds the shipped site and the options build
- * into a temporary folder first, so a run of the unit project alone never
- * starts a site build.
+ * The tests that read a build through inject(). Only the built project runs
+ * the global setup, which builds the site, the customer app, the admin app
+ * and the options build into a temporary folder first, so a run of the unit
+ * project alone never starts a build.
  */
 const builtTests = [
   'test/page.test.ts',
   'test/options.test.ts',
   'test/not-found.test.ts',
   'test/csp.test.ts',
-  'test/private-pages.test.ts',
+  'test/app-pages.test.ts',
+  'test/site-build.test.ts',
+  'test/public-app.test.ts',
 ];
 
 /**

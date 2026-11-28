@@ -1,0 +1,20 @@
+---
+/**
+ * The admin app's /signed-out/no-access/, where a sign-in ends that has no
+ * active administrator behind it (sections 4.4 and 6.7 of the portal
+ * specification). It has no script of its own and no "Sign out", and links
+ * only to this app's own root.
+ */
+import { business } from '../../../../../data/business';
+import AppPage from '../../../../../layouts/AppPage.astro';
+---
+<AppPage app="admin" title={`No access | ${business.name}`}>
+  <h1 id="page-title" class="display section-title">This login has no staff access.</h1>
+  <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
+  <div id="status" class="notice" role="status"></div>
+  <div id="alert" class="notice" role="alert"></div>
+  <p class="lede">Ask the shop's administrator to check it.</p>
+  <ul class="link-list" role="list">
+    <li><a class="text-link" href="/">Sign in again</a></li>
+  </ul>
+</AppPage>

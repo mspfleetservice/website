@@ -1,16 +1,17 @@
 ---
 /**
- * /admin/, the customer list and "Add customer" (section 6.5 of the portal
- * specification). src/scripts/admin.ts fills it: the session line, the
- * notices, one table row per customer, "Try again" and the form's results.
- * The notices follow the list, so a result of the form shows next to it; while
- * the list is hidden they sit under the heading. Without JavaScript the form,
- * which only a script can send, is left out.
+ * The admin app's root, https://{AdminDomain}/: the customer list and "Add
+ * customer" (section 6.5 of the portal specification). src/scripts/admin.ts
+ * fills it: the session line in the sidebar, the notices, one table row per
+ * customer, "Try again" and the form's results. The notices follow the list,
+ * so a result of the form shows next to it; while the list is hidden they sit
+ * under the heading. Without JavaScript the form, which only a script can
+ * send, is left out.
  */
-import { business } from '../../data/business';
-import PrivatePage from '../../layouts/PrivatePage.astro';
+import { business } from '../../../data/business';
+import AppPage from '../../../layouts/AppPage.astro';
 ---
-<PrivatePage title={`Customers | ${business.name}`} script="admin" signedIn>
+<AppPage app="admin" current="customers" title={`Customers | ${business.name}`} script="admin" signedIn>
   <h1 id="page-title" class="display section-title">Customers</h1>
   <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
   <div id="customers" class="block" hidden>
@@ -60,4 +61,4 @@ import PrivatePage from '../../layouts/PrivatePage.astro';
       <button id="add-submit" type="submit" class="button button-outline-dark submit">Add customer and send invitation</button>
     </form>
   </div>
-</PrivatePage>
+</AppPage>

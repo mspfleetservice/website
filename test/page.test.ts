@@ -43,11 +43,16 @@ const jsonLdSource = (): string => textContent(one('script[type="application/ld+
 /** The browser interfaces a script would call the API with. */
 const NETWORK_APIS = [/\bfetch\b/, /\bXMLHttpRequest\b/, /\bsendBeacon\b/, /\bEventSource\b/, /\bWebSocket\b/];
 
-/** The page's HTML without its one Content Security Policy meta, whose connect-src names the API. */
-function withoutPolicy(html: string): string {
+/** The connect-src directive of the page's one Content Security Policy meta. */
+function connectSrcOf(html: string): string | undefined {
   const policy = /<meta\b[^>]*\bhttp-equiv=["']?content-security-policy\b[^>]*>/gi;
-  expect(html.match(policy)).toHaveLength(1);
-  return html.replace(policy, '');
+  const metas = html.match(policy) ?? [];
+  expect(metas).toHaveLength(1);
+  const content = /\bcontent="([^"]*)"/.exec(metas[0]!)?.[1] ?? '';
+  return content
+    .split(';')
+    .map((directive) => directive.trim())
+    .find((directive) => directive.startsWith('connect-src'));
 }
 
 const PHONE = '(651) 384-0011';
@@ -502,15 +507,16 @@ describe('scripts (section 3.3)', () => {
     expect(source).not.toContain('pointerdown');
   });
 
-  it('makes no API call (portal section 6.9): no script it runs calls the network, and only the policy names the API', () => {
+  it("makes no API call (portal section 6.9): no script it runs calls the network, the policy's connect-src is 'none', and nothing names the API", () => {
     // Every inline script but the JSON-LD block, the one data block, so a script of any type counts.
     const run = all('script').filter((script) => attribute(script, 'type') !== 'application/ld+json');
     expect(run).toHaveLength(2);
     for (const script of run) {
       for (const api of NETWORK_APIS) expect(textContent(script), `a script uses ${api}`).not.toMatch(api);
     }
-    expect(page.html).toContain(env.apiDomain);
-    expect(withoutPolicy(page.html)).not.toContain(env.apiDomain);
+    expect(connectSrcOf(page.html)).toBe("connect-src 'none'");
+    expect(page.html).not.toContain(env.apiDomain);
+    expect(page.all('[data-api-origin]')).toHaveLength(0);
   });
 });
 

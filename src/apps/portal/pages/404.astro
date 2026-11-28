@@ -1,0 +1,20 @@
+---
+/**
+ * The customer app's missing page (section 6.8 of the portal specification).
+ * Astro writes it to 404.html, which the app's Amplify rule serves with
+ * status 404 for any path that has no file (section 8.4). It is in the app's
+ * shell, with no "Sign out", and leads to the app's own root.
+ */
+import { business } from '../../../data/business';
+import AppPage from '../../../layouts/AppPage.astro';
+---
+<AppPage app="portal" title={`Page not found | ${business.name}`}>
+  <h1 id="page-title" class="display section-title">Page not found</h1>
+  <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
+  <div id="status" class="notice" role="status"></div>
+  <div id="alert" class="notice" role="alert"></div>
+  <p class="lede">There is no page at this address.</p>
+  <ul class="link-list" role="list">
+    <li><a class="text-link" href="/">Go to your receipts</a></li>
+  </ul>
+</AppPage>

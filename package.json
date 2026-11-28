@@ -7,7 +7,10 @@
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
-    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "build": "pnpm build:site && pnpm build:portal && pnpm build:admin",
+    "build:site": "SITE_APP=site ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "build:portal": "SITE_APP=portal ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "build:admin": "SITE_APP=admin ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "check": "ASTRO_TELEMETRY_DISABLED=1 astro check && tsc -p api --noEmit",
     "test": "ASTRO_TELEMETRY_DISABLED=1 vitest run",

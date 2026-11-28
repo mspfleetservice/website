@@ -1,10 +1,12 @@
 ---
 /**
- * The menu script, shared by Page.astro and PrivatePage.astro. One component
- * holds it, so the build makes one script of it for every page: Astro inlines
- * a small processed script (https://docs.astro.build/en/guides/client-side-scripts/#script-processing),
+ * The marketing site's menu script, which Page.astro writes on every page of
+ * the site; the two apps' pages run the app shell's script instead
+ * (AppPage.astro). One component holds it, so the build makes one script of
+ * it for every page: Astro inlines a small processed script
+ * (https://docs.astro.build/en/guides/client-side-scripts/#script-processing),
  * and the installed Astro inlines only a script chunk that imports no other
- * chunk, which a menu module imported by two layouts' scripts would become.
+ * chunk.
  */
 ---
 <script>

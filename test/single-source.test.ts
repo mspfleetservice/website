@@ -229,7 +229,7 @@ describe('the domain (section 9.1 of the portal specification)', () => {
   });
 
   it('is read by astro.config.mjs from the environment file', () => {
-    expect(read('astro.config.mjs')).toMatch(/site: `https:\/\/\$\{env\.siteDomain\}`/);
+    expect(read('astro.config.mjs')).toMatch(/site: `https:\/\/\$\{appHost\(env, app\)\}`/);
   });
 
   it('scans the site, the API, the templates, the render and the config', () => {

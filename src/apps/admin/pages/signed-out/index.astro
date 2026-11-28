@@ -1,0 +1,19 @@
+---
+/**
+ * The admin app's /signed-out/, where sign-out ends (section 6.7 of the
+ * portal specification). src/scripts/signed-out.ts changes the heading when
+ * a sign-in did not finish (?error=signin). The page makes no request, has no
+ * "Sign out" and links only to this app's own root.
+ */
+import { business } from '../../../../data/business';
+import AppPage from '../../../../layouts/AppPage.astro';
+---
+<AppPage app="admin" title={`Signed out | ${business.name}`} script="signed-out" headingId="heading">
+  <h1 id="heading" class="display section-title">You are signed out.</h1>
+  <p id="no-js" class="notice">This page needs JavaScript. Turn it on, then reload the page.</p>
+  <div id="status" class="notice" role="status"></div>
+  <div id="alert" class="notice" role="alert"></div>
+  <ul class="link-list" role="list">
+    <li><a class="text-link" href="/">Sign in again</a></li>
+  </ul>
+</AppPage>

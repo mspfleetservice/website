@@ -26,7 +26,7 @@ export interface Options {
 }
 
 export const options: Options = {
-  customerLogin: false,
+  customerLogin: true,
   photos: {
     opening: null,
     location: null,

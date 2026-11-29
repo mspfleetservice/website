@@ -6,7 +6,8 @@
  * is written only in the two environment files, infra/env/msp-dev.json and
  * infra/env/msp-prod.json; in the site, the API and the templates it appears
  * only after an "@", in an email address. public/ and src/assets/ hold only
- * the files the site ships, and the two switches are off in this build.
+ * the files the site ships. In this build the customer login is on and the
+ * two photos are off.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -202,8 +203,8 @@ describe('shipped files', () => {
 });
 
 describe("this build's switches", () => {
-  it('leaves the customer login and both photos off', () => {
-    expect(options.customerLogin).toBe(false);
+  it('turns the customer login on and leaves both photos off', () => {
+    expect(options.customerLogin).toBe(true);
     expect(options.photos.opening).toBeNull();
     expect(options.photos.location).toBeNull();
   });

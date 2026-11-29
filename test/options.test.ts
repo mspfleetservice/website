@@ -137,7 +137,8 @@ describe('photos (section 5)', () => {
 describe('the rest of the page (section 3.13)', () => {
   it('reads as the shipped page apart from the two login links and the two pictures', () => {
     const skip = (node: ElementNode): boolean => node.name === 'picture' || node.attributes['href'] === LOGIN;
-    expect(text(home.one('body'), skip)).toBe(text(shipped.one('body')));
-    expect(text(home.one('body'))).not.toBe(text(shipped.one('body')));
+    // The shipped page has the login on as well (section 6.9 of the portal specification), so its two links are left out of both.
+    expect(text(home.one('body'), skip)).toBe(text(shipped.one('body'), skip));
+    expect(text(home.one('body'), skip)).not.toBe(text(home.one('body')));
   });
 });

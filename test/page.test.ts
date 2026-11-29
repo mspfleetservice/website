@@ -1,9 +1,10 @@
 /**
  * Checks the shipped home page (test/global-setup.ts builds it): its text and
  * nothing else, its landmarks, headings, links and lists, the hours, the whole
- * words and the addresses, the logos, the two switches in their off state, its
- * scripts, its head and its one inlined stylesheet. Section 9.3 of the site
- * specification lists what is checked.
+ * words and the addresses, the logos, the two switches as this build sets
+ * them (the customer login on, the photos off), its scripts, its head and its
+ * one inlined stylesheet. Section 9.3 of the site specification lists what is
+ * checked, and section 6.9 of the portal specification the login link.
  */
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +12,7 @@ import { TEXT_NODE } from 'ultrahtml';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
 import config from '../astro.config.mjs';
 import { business } from '../src/data/business';
+import { portalHref } from '../src/lib/links';
 import { readSiteEnv, type SiteEnv } from '../src/lib/site-env';
 import { noJsScript } from '../src/scripts/no-js.mjs';
 import {
@@ -30,12 +32,15 @@ import {
 let page: Page;
 /** The environment the site was built for (SITE_ENV, msp-prod when it is not set). */
 let env: SiteEnv;
+/** The login link's href: the customer app's home in the build's environment (portal section 6.9). */
+let LOGIN = '';
 const one = (selector: string, root?: ElementNode): ElementNode => page.one(selector, root);
 const all = (selector: string, root?: ElementNode): ElementNode[] => page.all(selector, root);
 
 beforeAll(() => {
   page = loadPage(inject('distDir'), 'index.html');
   env = readSiteEnv(inject('siteEnv'));
+  LOGIN = portalHref(env);
 });
 
 const jsonLdSource = (): string => textContent(one('script[type="application/ld+json"]'));
@@ -68,6 +73,8 @@ const MENU: [string, string][] = [
   ['How it works', '#how-it-works'],
   ['Location', '#location'],
 ];
+/** The text of the login link, in the header and in the footer menu (portal section 6.9). */
+const LOGIN_TEXT = 'Customer login';
 
 /** Section 3.13: the text of body in document order, with ordinary spaces. */
 const PAGE_TEXT = [
@@ -75,6 +82,7 @@ const PAGE_TEXT = [
   'MSP Fleet Service',
   'Menu',
   ...MENU.map(([name]) => name),
+  LOGIN_TEXT,
   `Call ${PHONE}`,
   'Fleet maintenance and repair',
   'For limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint Paul area, from our shop in Bloomington.',
@@ -128,14 +136,20 @@ const PAGE_TEXT = [
   AFTER_HOURS,
   'Menu',
   ...MENU.map(([name]) => name),
+  LOGIN_TEXT,
   'Manufacturer names and logos are trademarks of their owners. MSP Fleet Service is an independent repair shop and is not affiliated with these manufacturers.',
 ];
 
-/** Section 3.12: the 19 links in document order, by name and href. */
-const LINKS: [string, string][] = [
+/**
+ * Section 3.12: the 21 links in document order, by name and href, the login
+ * link after the header menu and at the end of the footer menu. A function,
+ * because the login link's href is the build's environment's.
+ */
+const links = (): [string, string][] => [
   ['Skip to main content', '#main'],
   ['MSP Fleet Service', '/'],
   ...MENU,
+  [LOGIN_TEXT, LOGIN],
   [`Call ${PHONE}`, TEL],
   [`Call ${PHONE}`, TEL],
   ['Get directions', MAPS],
@@ -146,6 +160,7 @@ const LINKS: [string, string][] = [
   [PHONE, TEL],
   [EMAIL, MAILTO],
   ...MENU,
+  [LOGIN_TEXT, LOGIN],
 ];
 
 describe('content (AC1)', () => {
@@ -239,9 +254,10 @@ describe('headings (section 3.12)', () => {
 });
 
 describe('links and the menu button (section 3.12)', () => {
-  it('has the 19 links in order, with their names and hrefs', () => {
-    const links = all('a');
-    expect(links.map((link) => [text(link), attribute(link, 'href')])).toEqual(LINKS);
+  it('has the 21 links in order, with their names and hrefs', () => {
+    const expected = links();
+    expect(expected).toHaveLength(21);
+    expect(all('a').map((link) => [text(link), attribute(link, 'href')])).toEqual(expected);
   });
 
   it('names each link by its content, which holds its visible text', () => {
@@ -277,7 +293,7 @@ describe('links and the menu button (section 3.12)', () => {
     expect(second!.name).toBe('div');
     expect(second!.attributes['id']).toBe('site-menu');
     expect(rest).toEqual([]);
-    expect(elements(second!).map((node) => `${node.name}.${classes(node).join('.')}`)).toEqual(['ul.menu-list']);
+    expect(elements(second!).map((node) => `${node.name}.${classes(node).join('.')}`)).toEqual(['ul.menu-list', 'a.login-link']);
   });
 
   it('hides only icons and drawings, so the menu button keeps its word and each step its number', () => {
@@ -309,7 +325,7 @@ describe('lists (section 3.12)', () => {
       '3 We do the work.',
       '4 We send the invoice digitally.',
     ]);
-    expect(items('ul.footer-menu')).toEqual(MENU.map(([name]) => name));
+    expect(items('ul.footer-menu')).toEqual([...MENU.map(([name]) => name), LOGIN_TEXT]);
     expect(all('ul, ol')).toHaveLength(6);
   });
 
@@ -430,10 +446,25 @@ describe('logos (section 6)', () => {
   });
 });
 
-describe('the two switches, off (section 2.2)', () => {
-  it('shows no customer login and no photo', () => {
-    expect(text(one('body'))).not.toContain('Customer login');
-    expect(all('.login-link')).toHaveLength(0);
+describe('the login on, the photos off (section 2.2; portal section 6.9)', () => {
+  it("links the header and the footer menu to the customer app's home on its own host, once each", () => {
+    expect(LOGIN).toBe(`https://${env.portalDomain}/`);
+    const header = all('.login-link');
+    expect(header).toHaveLength(1);
+    expect(all('.login-link', one('header'))).toHaveLength(1);
+    expect(header[0]!.name).toBe('a');
+    expect(attribute(header[0]!, 'href')).toBe(LOGIN);
+    expect(text(header[0]!)).toBe(LOGIN_TEXT);
+    const footer = all('a', elements(one('ul.footer-menu')).at(-1)!);
+    expect(footer).toHaveLength(1);
+    expect(classes(footer[0]!)).toEqual(['text-link']);
+    expect(attribute(footer[0]!, 'href')).toBe(LOGIN);
+    expect(text(footer[0]!)).toBe(LOGIN_TEXT);
+    expect(all('a').filter((link) => attribute(link, 'href') === LOGIN)).toEqual([header[0], footer[0]]);
+    expect(all('a').filter((link) => text(link) === LOGIN_TEXT)).toEqual([header[0], footer[0]]);
+  });
+
+  it('shows no photo', () => {
     expect(all('.has-photo')).toHaveLength(0);
     expect(all('picture')).toHaveLength(0);
   });
@@ -473,8 +504,9 @@ describe('nothing promised or invented (section 9.3)', () => {
       /mobile|on[- ]site|we come to you|roadside|\btow|emergency/i,
       /all makes|any (make|vehicle)|every vehicle/i,
     ];
+    // The two login links are the owner's (portal section 6.9, Q1); the rest of the page names no login.
     const texts = {
-      page: text(one('body')),
+      page: text(one('body'), (node) => attribute(node, 'href') === LOGIN),
       title: text(one('title')),
       description: attribute(one('meta[name="description"]'), 'content') ?? '',
       jsonLd: jsonLdSource(),

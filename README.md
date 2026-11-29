@@ -196,9 +196,9 @@ The hours are `business.hours`: the open days in week order, and the opening and
 
 ## The two switches
 
-`src/data/options.ts` holds what the owner switches on. Each switch is set there and nowhere else, and while it is off (`false` or `null`) the pages show its off state. Both are off in this build, and `test/single-source.test.ts` checks that they are.
+`src/data/options.ts` holds what the owner switches on. Each switch is set there and nowhere else, and while it is off (`false` or `null`) the pages show its off state. In this build the customer login is on and both photos are off, and `test/single-source.test.ts` checks that they are.
 
-- **The customer login.** Set `customerLogin` to `true`. A "Customer login" link then appears last in the site's header menu, with a person icon, and last in its footer menu, on both pages. It leads to the customer app's root of the build's environment (`portalHref` in `src/lib/links.ts`). While it is `false`, nothing about the login renders on the site.
+- **The customer login.** `customerLogin` is `true`, so a "Customer login" link appears last in the site's header menu, with a person icon, and last in its footer menu, on both pages. It leads to the customer app's root of the build's environment (`portalHref` in `src/lib/links.ts`). Set to `false`, it removes both links, and nothing about the login renders on the site.
 - **The photos.** Each of the two slots, `photos.opening` and `photos.location`, takes `{ image, alt }`:
   1. Create the folder `src/assets/photos/`, which this build does not have, and put the photo in it (for example as `opening.jpg` or `location.jpg`): JPEG or PNG, landscape, at least 2400 by 1600 pixels, with the subject inside the middle 60 percent of the frame, because the crops run from about 0.9:1 to 16:9.
   2. Import it in `src/data/options.ts` and set `image` to it and `alt` to a short sentence that says what the photo shows, such as "A shuttle van on a lift in the service bay." The alternative text does not start with "Photo of", "Image of" or "Picture of".
@@ -213,21 +213,23 @@ The site is one home page with a menu (Vehicles, Services, How it works, Locatio
 - **Head.** The language is `en-US`. The title is "MSP Fleet Service | Fleet maintenance and repair in Bloomington, MN", and the meta description "Maintenance and repair for limousines, shuttle vans and light-duty delivery vehicles in the Minneapolis–Saint Paul area. Open 6:00 AM to 9:00 PM, seven days a week." Then a canonical link to the site's address, `theme-color` `#000000`, the favicon, one font preload, and JSON-LD of type `AutoRepair`, following [Google's LocalBusiness documentation](https://developers.google.com/search/docs/appearance/structured-data/local-business). The JSON-LD carries what the page shows: the name, the description, the page's `url` (the same address as the canonical link), the phone in E.164 form, the email, the postal address and the opening hours as one `openingHoursSpecification` entry (the open days, `06:00:00` to `21:00:00`, in the `hh:mm:ss` format the documentation asks for). The canonical link and the `url` are built from `site` in `astro.config.mjs`, which reads the environment's site host. There are no Open Graph tags, no `robots` meta, and no `image`, `logo` or `geo` in the JSON-LD.
 - **Landmarks.** The `header` is the banner and holds the navigation landmark "Main" at every width, with the panel open or closed. `main` holds five named regions: the opening, named by its `h1`, and the four sections, named by their `h2` headings. The `footer` is the contentinfo and holds the navigation landmark "Footer".
 - **Headings.** `h1` "Fleet maintenance and repair"; `h2` "Vehicles we service" with an `h3` for each vehicle class and "Makes we service"; `h2` "Services" with an `h3` for each service; `h2` "How it works"; `h2` "Location and hours" with the `h3` headings Address, Hours, Phone and Email; and in the footer the `h2` headings Address, Contact, Hours and Menu. Nothing is deeper than `h3`.
-- **Links.** Nineteen links, in this order, by accessible name:
+- **Links.** Twenty-one links, in this order, by accessible name:
 
   | # | Name | Goes to |
   |---|---|---|
   | 1 | Skip to main content | `#main` |
   | 2 | MSP Fleet Service | `/` |
   | 3–6 | Vehicles, Services, How it works, Location | `#vehicles`, `#services`, `#how-it-works`, `#location` |
-  | 7, 8 | Call (651) 384-0011 (the header Call, the opening's Call) | `tel:+16513840011` |
-  | 9, 10 | Get directions (the opening, the address fact) | the Google Maps directions link |
-  | 11, 12 | (651) 384-0011; service@mspfleetservice.com (the facts) | `tel:`; `mailto:` |
-  | 13–15 | Get directions; (651) 384-0011; service@mspfleetservice.com (the footer) | the same three |
-  | 16–19 | Vehicles, Services, How it works, Location (the footer menu) | as 3–6 |
+  | 7 | Customer login (the header) | the customer app's root, `portalHref` |
+  | 8, 9 | Call (651) 384-0011 (the header Call, the opening's Call) | `tel:+16513840011` |
+  | 10, 11 | Get directions (the opening, the address fact) | the Google Maps directions link |
+  | 12, 13 | (651) 384-0011; service@mspfleetservice.com (the facts) | `tel:`; `mailto:` |
+  | 14–16 | Get directions; (651) 384-0011; service@mspfleetservice.com (the footer) | the same three |
+  | 17–20 | Vehicles, Services, How it works, Location (the footer menu) | as 3–6 |
+  | 21 | Customer login (the footer menu) | as 7 |
 
-  With the customer login on, "Customer login" follows link 6 and link 19. The one button is the menu button. No link opens another window or carries `tabindex`, each link's name contains its visible text, and links with the same name always go to the same place. Icons are `aria-hidden`. The phone is a global `tel:` URI (RFC 3966). The email is a `mailto:` URI with the characters RFC 6068 reserves percent-encoded. Directions open `https://www.google.com/maps/dir/?api=1&destination=...` with the address URL-encoded, and the visitor's own location is the start. On the 404 page the menu links lead to `/#vehicles` and the other sections of the home page.
-- **Lists.** The menu (4 links), the vehicle classes (3), the makes (8), the services (3), the steps (4, an `ol`, because their order is the information, each number real text in its step) and the footer menu (4). Below 70rem the closed panel is not rendered, so its list appears when the panel opens.
+  With `customerLogin` set to `false`, links 7 and 21 are left out. The one button is the menu button. No link opens another window or carries `tabindex`, each link's name contains its visible text, and links with the same name always go to the same place. Icons are `aria-hidden`. The phone is a global `tel:` URI (RFC 3966). The email is a `mailto:` URI with the characters RFC 6068 reserves percent-encoded. Directions open `https://www.google.com/maps/dir/?api=1&destination=...` with the address URL-encoded, and the visitor's own location is the start. On the 404 page the menu links lead to `/#vehicles` and the other sections of the home page.
+- **Lists.** The menu (4 links, with the customer login link after the list), the vehicle classes (3), the makes (8), the services (3), the steps (4, an `ol`, because their order is the information, each number real text in its step) and the footer menu (5, the last Customer login). Below 70rem the closed panel is not rendered, so its list appears when the panel opens.
 - **Hours.** The opening, the Hours fact and the footer state the hours in one sentence from `OpenHours.astro`, with the times in `time` elements, `datetime="06:00"` and `datetime="21:00"`. The after-hours drop-off note follows in the Hours fact and in the footer.
 - **The 404 page.** `src/pages/404.astro` is written to `dist/site/404.html`: the same header and footer, the headline "Page not found", the sentence "There is no page at this address." and a link styled as a button, "Go to the home page". Its title is "Page not found | MSP Fleet Service"; it has no description, canonical link or JSON-LD. Every asset address is root-relative, so the page is styled at any depth. Amplify serves it with status 404 for any path that has no file.
 - **Old app paths.** The site answers `/portal`, `/portal/…`, `/admin` and `/admin/…` with 301 to the same path on the customer app or the admin app, and `/signed-out` and `/signed-out/…` with 301 to the customer app's `/signed-out/…`, so an earlier invitation or bookmark still lands.

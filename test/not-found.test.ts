@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { portalHref } from '../src/lib/links';
 import { readSiteEnv, type SiteEnv } from '../src/lib/site-env';
 import { attribute, loadPage, stylesheet, text, textContent, type Page } from './html';
 
@@ -73,11 +74,14 @@ describe('404 page (section 3.11, 7.5)', () => {
     expect(links.map((link) => [text(link), link.attributes['href']])).toEqual([['Go to the home page', '/']]);
   });
 
-  it('points the brand at the home page and the menus at its sections', () => {
+  it("points the brand at the home page, the menus at its sections and the login links at the customer app's home", () => {
     expect(page.one('a.brand').attributes['href']).toBe('/');
     const sections = ['/#vehicles', '/#services', '/#how-it-works', '/#location'];
+    const login = `https://${env.portalDomain}/`;
+    expect(portalHref(env)).toBe(login);
     expect(page.all('a', page.one('ul.menu-list')).map((link) => link.attributes['href'])).toEqual(sections);
-    expect(page.all('a', page.one('ul.footer-menu')).map((link) => link.attributes['href'])).toEqual(sections);
+    expect(page.all('a.login-link').map((link) => [link.attributes['href'], text(link)])).toEqual([[login, 'Customer login']]);
+    expect(page.all('a', page.one('ul.footer-menu')).map((link) => link.attributes['href'])).toEqual([...sections, login]);
   });
 
   it('has the home page header and footer, the header Call and the footer facts included', () => {

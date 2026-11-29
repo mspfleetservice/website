@@ -5,7 +5,7 @@
  * folders a build or a test run writes are exempt, and so is the one folder
  * the photo runbook creates. Neither document carries a date or a year, nor
  * the wording of a change log, such as "acceptance run", "was found",
- * "found that" or "retest": each describes how things are, not how they got there.
+ * "found that", "retest" or "showed": each describes how things are, not how they got there.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -68,7 +68,7 @@ const datePatterns: RegExp[] = [
 ];
 
 /** The wording of a change log, which a description of how things are never needs. */
-const changelogPatterns: RegExp[] = [/\bacceptance run\b/i, /\bwas found\b/i, /\bfound that\b/i, /\bretest(?:s|ed|ing)?\b/i];
+const changelogPatterns: RegExp[] = [/\bacceptance run\b/i, /\bwas found\b/i, /\bfound that\b/i, /\bretest(?:s|ed|ing)?\b/i, /\bshowed\b/i];
 
 const changelogLines = (text: string): string[] =>
   text.split('\n').filter((line) => changelogPatterns.some((pattern) => pattern.test(line)));
@@ -96,12 +96,12 @@ describe.each(documents)('%s', (document) => {
 
 describe('the change-log check', () => {
   it('finds each phrase in any letter case', () => {
-    const samples = ['The acceptance run showed it.', 'It was found on msp-dev.', 'A check found that it fails.', 'AN ACCEPTANCE RUN', 'The retest showed it.'];
+    const samples = ['The acceptance run showed it.', 'It was found on msp-dev.', 'A check found that it fails.', 'AN ACCEPTANCE RUN', 'The retest showed it.', 'The cutover SHOWED it.'];
     expect(changelogLines(samples.join('\n'))).toEqual(samples);
   });
 
   it('finds nothing in other words that hold the same letters', () => {
-    expect(changelogLines(['the acceptance runs', 'This item was not found.', 'It was founded here.', 'an unfound thatch', 'a pretest step'].join('\n'))).toEqual([]);
+    expect(changelogLines(['the acceptance runs', 'This item was not found.', 'It was founded here.', 'an unfound thatch', 'a pretest step', 'msp-prod shows it'].join('\n'))).toEqual([]);
   });
 });
 

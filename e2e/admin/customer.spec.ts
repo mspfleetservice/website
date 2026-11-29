@@ -2,14 +2,16 @@
  * The admin app's /customer/?id={customerId}, one customer (section 6.6 of
  * the portal specification): every state and text, the login actions, the
  * two native dialogs, the upload form with its checks, and the receipts list,
- * against the built app and the fake API. Sign-out and the shell are in
- * pages.spec.ts.
+ * against the built app, the fake API and, for the file links, the fake
+ * bucket. Sign-out and the shell are in pages.spec.ts.
  */
+import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import type { AdminCustomer, AdminCustomerResponse } from '../../api/src/contract.ts';
 import { business } from '../../src/data/business.ts';
 import { adminMe, adminReceipts, customerPage, customers, ids, oversizePdf, receiptText, testPdf, uploaded } from '../fixtures/data.ts';
 import { created, deferred, errors, fail, noAnswer, noContent, ok, redirect, stubPage } from '../fixtures/fake-api.ts';
+import { fileAnswer } from '../fixtures/fake-bucket.ts';
 import { originOf } from '../fixtures/servers.ts';
 import {
   expect,
@@ -232,6 +234,32 @@ test.describe('the customer page, /customer/', () => {
     await expect(page.locator('#alert')).toHaveText(text.fileFailed);
     await expect(page.locator('#alert')).toHaveCSS('border-top-width', '3px');
     await expect(rows(page)).toHaveCount(adminReceipts.length);
+  });
+
+  test('"Open" goes to the receipt\'s PDF, which the answer names for the date', async ({ page, api, apiOrigin, bucket }) => {
+    api.on(customerRoute, ok(alderPage));
+    const key = `receipts/${ids.alder}/${ids.brakes}.pdf`;
+    const link = bucket.link(key, testPdf, fileAnswer('inline', '2026-03-14'));
+    api.on('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file', redirect(link, 302));
+    await openCustomer(page);
+    const answer = page.waitForResponse((response) => response.url() === link);
+    // A headless browser has no PDF viewer (AC10), so it saves the PDF it is sent, under the name the answer gives.
+    const saved = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Open receipt: Brake service', exact: true }).click();
+    const s3 = await answer;
+    expect(s3.request().isNavigationRequest()).toBe(true);
+    expect(s3.request().frame()).toBe(page.mainFrame());
+    expect(s3.status()).toBe(200);
+    expect(s3.headers()['content-type']).toBe('application/pdf');
+    expect(s3.headers()['content-disposition']).toBe('inline; filename="receipt-2026-03-14.pdf"');
+    expect(s3.headers()['cache-control']).toBe('no-store');
+    const download = await saved;
+    expect(download.suggestedFilename()).toBe('receipt-2026-03-14.pdf');
+    expect(await readFile(await download.path())).toEqual(testPdf);
+    const [call] = api.callsTo('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file');
+    expect(call?.url.href).toBe(`${apiOrigin}/api/admin/customers/${ids.alder}/receipts/${ids.brakes}/file?disposition=inline`);
+    expect(call?.navigation).toBe(true);
+    expect(bucket.calls.map(({ method, url }) => `${method} ${url.pathname}`)).toContain(`GET /${key}`);
   });
 
   test('"Open" on a receipt that is gone comes back with the notice', async ({ page, api }) => {

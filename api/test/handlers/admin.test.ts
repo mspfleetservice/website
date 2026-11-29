@@ -612,9 +612,22 @@ describe('GET /api/admin/customers/{customerId}/receipts/{receiptId}/file', () =
     expect(url.host).toBe(`${w.config.receiptsBucket}.s3.${w.config.region}.amazonaws.com`);
     expect(url.pathname).toBe(`/${w.B.receipt.s3Key}`);
     expect(url.searchParams.get('response-content-disposition')).toBe(`attachment; filename="receipt-${w.B.receipt.receiptDate}.pdf"`);
+    expect(url.searchParams.get('response-content-type')).toBe('application/octet-stream');
+    expect(url.searchParams.get('response-cache-control')).toBe('no-store');
     expect(w.filesCalls).toEqual([
       { method: 'downloadUrl', args: [w.B.profile.customerId, w.B.receipt.s3Key, 'attachment', w.B.receipt.receiptDate] },
     ]);
+  });
+
+  it('Open, the default disposition, presigns a view of the PDF named by the receipt date', async () => {
+    const w = await createWorld();
+    const response = await file(w, w.B.profile.customerId, w.B.receipt.receiptId);
+    expect(response.statusCode).toBe(302);
+    const url = new URL(locationOf(response));
+    expect(url.searchParams.get('response-content-disposition')).toBe(`inline; filename="receipt-${w.B.receipt.receiptDate}.pdf"`);
+    expect(url.searchParams.get('response-content-type')).toBe('application/pdf');
+    expect(url.searchParams.get('response-cache-control')).toBe('no-store');
+    expect(w.filesCalls).toEqual([{ method: 'downloadUrl', args: [w.B.profile.customerId, w.B.receipt.s3Key, 'inline', w.B.receipt.receiptDate] }]);
   });
 
   it('a customer ID that is not a UUID v4 is 404 not_found', async () => {

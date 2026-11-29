@@ -6,7 +6,17 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { describe, expect, it } from 'vitest';
 import { manualClock } from '../../src/lib/clock.ts';
-import { DOWNLOAD_EXPIRES_S, OBJECT_EXISTS, contentDisposition, createReceiptFiles, isObjectExists, isReceiptKeyOf } from '../../src/lib/files.ts';
+import {
+  DOWNLOAD_CONTENT_TYPE,
+  DOWNLOAD_EXPIRES_S,
+  OBJECT_EXISTS,
+  PDF_CONTENT_TYPE,
+  contentDisposition,
+  contentType,
+  createReceiptFiles,
+  isObjectExists,
+  isReceiptKeyOf,
+} from '../../src/lib/files.ts';
 import { UpstreamError, isAllowedRedirect } from '../../src/lib/http.ts';
 import { receiptObjectKey } from '../../src/lib/keys.ts';
 import { fakeS3, s3Error, testConfig, type FakeHttpAnswer, type FakeHttpRequest } from '../fixtures/fake-provider.ts';
@@ -59,15 +69,25 @@ describe('isReceiptKeyOf', () => {
   });
 });
 
+describe('contentType', () => {
+  it('is application/pdf for Open and application/octet-stream for Download', () => {
+    expect(contentType('inline')).toBe('application/pdf');
+    expect(contentType('attachment')).toBe('application/octet-stream');
+    expect(PDF_CONTENT_TYPE).toBe('application/pdf');
+    expect(DOWNLOAD_CONTENT_TYPE).toBe('application/octet-stream');
+  });
+});
+
 describe('contentDisposition', () => {
-  it('is inline, or an attachment named for the receipt date', () => {
-    expect(contentDisposition('inline', '2026-03-14')).toBe('inline');
+  it('is inline or an attachment, each named for the receipt date', () => {
+    expect(contentDisposition('inline', '2026-03-14')).toBe('inline; filename="receipt-2026-03-14.pdf"');
     expect(contentDisposition('attachment', '2026-03-14')).toBe('attachment; filename="receipt-2026-03-14.pdf"');
   });
 
   it('refuses a date that is not YYYY-MM-DD, so nothing else reaches the header', () => {
-    for (const bad of ['2026-3-14', '2026-03-14"; x="', '', '20260314']) {
+    for (const bad of ['2026-3-14', '2026-03-14"; x="', '', '20260314', '2026-03-14\n']) {
       expect(() => contentDisposition('attachment', bad)).toThrow(TypeError);
+      expect(() => contentDisposition('inline', bad)).toThrow(TypeError);
     }
   });
 });
@@ -169,17 +189,27 @@ describe('downloadUrl', () => {
     expect(query.get('X-Amz-Expires')).toBe('300');
     expect(query.get('X-Amz-Date')).toBe('20260314T150926Z');
     expect(query.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
-    expect(query.get('response-content-type')).toBe('application/pdf');
+    expect(query.get('response-content-type')).toBe('application/octet-stream');
     expect(query.get('response-cache-control')).toBe('no-store');
     expect(query.get('response-content-disposition')).toBe('attachment; filename="receipt-2026-03-14.pdf"');
     expect(isAllowedRedirect(url.href, config)).toBe(true);
   });
 
-  it('serves inline when asked, and signs at the clock time', async () => {
+  it('signs the two response parameters of Download into the URL, encoded as S3 reads them', async () => {
+    const { files: target } = files();
+    const href = await target.downloadUrl(customerId, key, 'attachment', '2026-03-14');
+    expect(href).toContain('&response-content-type=application%2Foctet-stream&');
+    expect(href).toContain('&response-content-disposition=attachment%3B%20filename%3D%22receipt-2026-03-14.pdf%22&');
+    expect(new URL(href).searchParams.get('X-Amz-SignedHeaders')).toBe('host');
+  });
+
+  it('serves inline as a PDF named for the date when asked, and signs at the clock time', async () => {
     const { files: target, clock } = files();
     clock.advance(60_000);
     const url = new URL(await target.downloadUrl(customerId, key, 'inline', '2026-03-14'));
-    expect(url.searchParams.get('response-content-disposition')).toBe('inline');
+    expect(url.searchParams.get('response-content-type')).toBe('application/pdf');
+    expect(url.searchParams.get('response-cache-control')).toBe('no-store');
+    expect(url.searchParams.get('response-content-disposition')).toBe('inline; filename="receipt-2026-03-14.pdf"');
     expect(url.searchParams.get('X-Amz-Date')).toBe('20260314T151026Z');
   });
 
@@ -188,6 +218,7 @@ describe('downloadUrl', () => {
     await expect(target.downloadUrl(otherCustomerId, key, 'inline', '2026-03-14')).rejects.toThrow(TypeError);
     await expect(target.downloadUrl(customerId, `${key}?x`, 'inline', '2026-03-14')).rejects.toThrow(TypeError);
     await expect(target.downloadUrl(customerId, key, 'attachment', '14/03/2026')).rejects.toThrow(TypeError);
+    await expect(target.downloadUrl(customerId, key, 'inline', '14/03/2026')).rejects.toThrow(TypeError);
   });
 
   it('fails as an upstream error when the credentials cannot be read', async () => {

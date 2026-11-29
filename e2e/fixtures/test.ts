@@ -10,10 +10,15 @@
  *   builds name, for the hosts the site's old paths redirect to;
  * - `api`: the fake API (fake-api.ts), installed on the page; the test fails
  *   when the page asked it for an unknown route or one with no answer set;
+ * - `bucket`: the fake receipts bucket (fake-bucket.ts), a local server that
+ *   stands in for S3's answer to a file route's presigned link; the guard
+ *   lets the page reach its origin, and the test fails when the page asked it
+ *   for something it does not hold;
  * - `guard`, which runs in every test by itself: the test fails on any
  *   securitypolicyviolation event, on any request to an origin other than the
- *   page's own and, for the two apps, https://{ApiDomain}, and on any uncaught
- *   script error. A request to another origin is also stopped before it
+ *   page's own and, for the two apps, https://{ApiDomain} and the fake
+ *   bucket's local origin when the test uses it, and on any uncaught script
+ *   error. A request to another origin is also stopped before it
  *   leaves the browser, so nothing reaches the live hosts.
  *
  * It also holds the checks several specs share: no sideways page scroll, a
@@ -23,6 +28,7 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { SITE_ENV_NAMES, readSiteEnv, type SiteEnv } from '../../src/lib/site-env.ts';
 import { FakeApi } from './fake-api.ts';
+import { FakeBucket } from './fake-bucket.ts';
 import { originOf, type App } from './servers.ts';
 
 declare global {
@@ -37,6 +43,8 @@ declare global {
 /** What the guard found in one test. */
 export interface Guard {
   readonly problems: string[];
+  /** Lets the page reach one more origin, a local stand-in such as the fake bucket's. */
+  allow(origin: string): void;
 }
 
 /** The option each project sets: the app whose server is its base URL. */
@@ -46,6 +54,7 @@ export interface AppOptions {
 
 interface TestFixtures {
   api: FakeApi;
+  bucket: FakeBucket;
   guard: Guard;
 }
 
@@ -103,7 +112,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       // Nothing may leave for another origin, such as a live host: such a request is stopped here.
       await page.route(foreign, (route) => route.abort('blockedbyclient'));
       page.on('pageerror', (error) => problems.push(`uncaught script error: ${error.message}`));
-      await use({ problems });
+      await use({ problems, allow: (origin) => allowed.add(origin) });
       // A violation is reported by an event task; let a late one arrive before the check.
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(problems, 'the page broke its policy or reached another origin').toEqual([]);
@@ -116,6 +125,14 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     await api.install(page);
     await use(api);
     expect(api.problems, 'the page asked the fake API for something it has no answer for').toEqual([]);
+  },
+
+  bucket: async ({ guard }, use) => {
+    const bucket = await FakeBucket.start();
+    guard.allow(bucket.origin);
+    await use(bucket);
+    await bucket.close();
+    expect(bucket.problems, 'the page asked the fake bucket for something it does not hold').toEqual([]);
   },
 });
 

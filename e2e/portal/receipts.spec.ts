@@ -1,17 +1,21 @@
 /**
  * The customer app's root, https://{PortalDomain}/, the customer's receipts
  * (section 6.4 of the portal specification): every state and text, the links
- * and the keyboard, against the built app and the fake API. Sign-out and the
- * shell are in pages.spec.ts.
+ * and the keyboard, against the built app, the fake API and, for the file
+ * links, the fake bucket. Sign-out and the shell are in pages.spec.ts.
  */
+import { readFile } from 'node:fs/promises';
 import type { MeResponse, ReceiptsResponse } from '../../api/src/contract.ts';
 import { business } from '../../src/data/business.ts';
 import { adminMe, customerMe, customerReceipts, ids, noReceipts, receiptText, receiptsBody, testPdf } from '../fixtures/data.ts';
-import { deferred, errors, fail, noAnswer, ok, pdfFile, redirect, stubPage, type Reply } from '../fixtures/fake-api.ts';
+import { deferred, errors, fail, noAnswer, ok, redirect, stubPage, type Reply } from '../fixtures/fake-api.ts';
+import { fileAnswer } from '../fixtures/fake-bucket.ts';
 import { originOf } from '../fixtures/servers.ts';
 import { expect, focusOrder, recordStatus, tabKey, test } from '../fixtures/test.ts';
 
 const portalOrigin = originOf('portal');
+/** The bucket key of Alder Freight's brake receipt, `receipts/{customerId}/{receiptId}.pdf` (section 3.2). */
+const brakesKey = `receipts/${ids.alder}/${ids.brakes}.pdf`;
 
 const text = {
   title: `Your receipts | ${business.name}`,
@@ -182,19 +186,53 @@ test.describe('the receipts, /', () => {
     expect(call?.headers['x-portal-request']).toBeUndefined();
   });
 
-  test('"Download" saves the receipt under its date and stays on the page', async ({ page, api, browserName }) => {
-    // In WebKit, Playwright reported no download event for this answer in these runs; the real download is AC10, on msp-dev.
-    test.skip(browserName === 'webkit', 'No download event in WebKit for a fulfilled attachment.');
+  test('"Open" goes to the receipt\'s PDF, which the answer names for the date', async ({ page, api, apiOrigin, bucket }) => {
     api.on('GET /api/me', ok(customerMe)).on('GET /api/receipts', ok(receiptsBody));
-    api.on('GET /api/receipts/{receiptId}/file', pdfFile(testPdf, 'attachment; filename="receipt-2026-03-14.pdf"'));
+    const link = bucket.link(brakesKey, testPdf, fileAnswer('inline', '2026-03-14'));
+    api.on('GET /api/receipts/{receiptId}/file', redirect(link, 302));
     await page.goto('/');
-    const download = page.waitForEvent('download');
+    const answer = page.waitForResponse((response) => response.url() === link);
+    // A headless browser has no PDF viewer (AC10), so it saves the PDF it is sent, under the name the answer gives.
+    const saved = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Open receipt: Brake service', exact: true }).click();
+    const s3 = await answer;
+    expect(s3.request().isNavigationRequest()).toBe(true);
+    expect(s3.request().frame()).toBe(page.mainFrame());
+    expect(s3.status()).toBe(200);
+    expect(s3.headers()['content-type']).toBe('application/pdf');
+    expect(s3.headers()['content-disposition']).toBe('inline; filename="receipt-2026-03-14.pdf"');
+    expect(s3.headers()['cache-control']).toBe('no-store');
+    const download = await saved;
+    expect(download.suggestedFilename()).toBe('receipt-2026-03-14.pdf');
+    expect(await readFile(await download.path())).toEqual(testPdf);
+    const [call] = api.callsTo('GET /api/receipts/{receiptId}/file');
+    expect(call?.url.href).toBe(`${apiOrigin}/api/receipts/${ids.brakes}/file?disposition=inline`);
+    expect(call?.navigation).toBe(true);
+    expect(bucket.calls.map(({ method, url }) => `${method} ${url.pathname}`)).toContain(`GET /${brakesKey}`);
+  });
+
+  test('"Download" saves the receipt under its date with its bytes, and stays on the page', async ({ page, api, apiOrigin, bucket, browserName }) => {
+    api.on('GET /api/me', ok(customerMe)).on('GET /api/receipts', ok(receiptsBody));
+    const link = bucket.link(brakesKey, testPdf, fileAnswer('attachment', '2026-03-14'));
+    api.on('GET /api/receipts/{receiptId}/file', redirect(link, 302));
+    await page.goto('/');
+    const answer = page.waitForResponse((response) => response.url() === link);
+    const saved = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download receipt: Brake service', exact: true }).click();
-    expect((await download).suggestedFilename()).toBe('receipt-2026-03-14.pdf');
-    await expect(page).toHaveURL(`${portalOrigin}/`);
+    const s3 = await answer;
+    expect(s3.status()).toBe(200);
+    // Safari on iPhone shows an application/pdf answer even when it is an attachment; an octet-stream one it offers to save (section 4.4).
+    expect(s3.headers()['content-type']).toBe('application/octet-stream');
+    expect(s3.headers()['content-disposition']).toBe('attachment; filename="receipt-2026-03-14.pdf"');
+    expect(s3.headers()['cache-control']).toBe('no-store');
+    const download = await saved;
+    expect(download.suggestedFilename()).toBe('receipt-2026-03-14.pdf');
+    expect(await readFile(await download.path())).toEqual(testPdf);
     const [call] = api.callsTo('GET /api/receipts/{receiptId}/file');
     expect(call?.params).toEqual({ receiptId: ids.brakes });
     expect(call?.url.searchParams.get('disposition')).toBe('attachment');
+    // A download leaves the page where it was. In WebKit the fake API's redirect is a page of its own (fake-api.ts), which stays.
+    await expect(page).toHaveURL(browserName === 'webkit' ? `${apiOrigin}/api/receipts/${ids.brakes}/file?disposition=attachment` : `${portalOrigin}/`);
   });
 
   test('works from the keyboard: after the skip link, each receipt\'s Open and Download in order, then the shop\'s phone', async ({ page, api, browserName }) => {

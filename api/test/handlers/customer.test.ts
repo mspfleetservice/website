@@ -66,17 +66,21 @@ describe('GET /api/receipts/{receiptId}/file', () => {
     expect(response.statusCode).toBe(302);
     const url = new URL(locationOf(response));
     expect(url.searchParams.get('response-content-disposition')).toBe(`attachment; filename="receipt-${w.A.receipt.receiptDate}.pdf"`);
-    expect(url.searchParams.get('response-content-type')).toBe('application/pdf');
+    expect(url.searchParams.get('response-content-type')).toBe('application/octet-stream');
     expect(url.searchParams.get('response-cache-control')).toBe('no-store');
     expect(w.filesCalls).toEqual([
       { method: 'downloadUrl', args: [w.A.profile.customerId, w.A.receipt.s3Key, 'attachment', w.A.receipt.receiptDate] },
     ]);
   });
 
-  it('inline: presigns a view', async () => {
+  it('inline: presigns a view of the PDF named by the receipt date', async () => {
     const w = await createWorld();
     const response = await file(w, w.A.receipt.receiptId, 'disposition=inline');
-    expect(new URL(locationOf(response)).searchParams.get('response-content-disposition')).toBe('inline');
+    expect(response.statusCode).toBe(302);
+    const url = new URL(locationOf(response));
+    expect(url.searchParams.get('response-content-disposition')).toBe(`inline; filename="receipt-${w.A.receipt.receiptDate}.pdf"`);
+    expect(url.searchParams.get('response-content-type')).toBe('application/pdf');
+    expect(url.searchParams.get('response-cache-control')).toBe('no-store');
   });
 
   it.each([

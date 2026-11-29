@@ -26,8 +26,23 @@ import { RECEIPTS_PREFIX, UUID_V4, receiptObjectKey } from './keys.ts';
 /** How long a presigned GET lasts, in seconds (D15). */
 export const DOWNLOAD_EXPIRES_S = 300;
 
-/** The media type every stored receipt carries, and every download is served with (D22). */
+/** The media type every stored receipt carries, and the answer of Open (`inline`) is served with (D22). */
 export const PDF_CONTENT_TYPE = 'application/pdf';
+
+/**
+ * The media type the answer of Download (`attachment`) is served with.
+ *
+ * Safari on iPhone shows an `application/pdf` answer in its viewer even when
+ * it is marked `attachment`, so with that type Download would do no more than
+ * Open there. Apple documents nothing about it; the owner's iPhone shows it.
+ * Serving the download as `application/octet-stream` is an engineering
+ * choice with its basis in RFC 2046 section 4.5.1: "The recommended action
+ * for an implementation that receives an "application/octet-stream" entity
+ * is to simply offer to put the data in a file"
+ * (https://www.rfc-editor.org/rfc/rfc2046#section-4.5.1). The file name
+ * still ends in `.pdf`, and the stored object keeps `application/pdf`.
+ */
+export const DOWNLOAD_CONTENT_TYPE = 'application/octet-stream';
 
 /**
  * The cause name of a PutObject that S3 refused with 412 Precondition Failed
@@ -62,13 +77,28 @@ function ownKey(key: string, customerId: string): string {
 const RECEIPT_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * The `Content-Disposition` a download is served with (section 4.4): `inline`,
- * or `attachment; filename="receipt-YYYY-MM-DD.pdf"` with the receipt date.
+ * The `Content-Type` a file is served with (section 4.4): `application/pdf`
+ * for `inline`, `application/octet-stream` for `attachment`.
+ */
+export function contentType(disposition: FileDisposition): string {
+  return disposition === 'attachment' ? DOWNLOAD_CONTENT_TYPE : PDF_CONTENT_TYPE;
+}
+
+/**
+ * The `Content-Disposition` a file is served with (section 4.4), named for the
+ * receipt date: `inline; filename="receipt-YYYY-MM-DD.pdf"` or
+ * `attachment; filename="receipt-YYYY-MM-DD.pdf"`. `inline` carries the name
+ * too, from the standard: RFC 6266 section 4.2 says "the disposition type
+ * "inline" is only useful when it is augmented with additional parameters,
+ * such as the filename", which section 4.3 says is used "later on (for
+ * instance, when the user decides to save the contents of the current page
+ * being displayed)" (https://www.rfc-editor.org/rfc/rfc6266#section-4.2): a
+ * save or share from the browser's viewer gets the readable name, not the
+ * object's key.
  */
 export function contentDisposition(disposition: FileDisposition, receiptDate: string): string {
-  if (disposition === 'inline') return 'inline';
   if (!RECEIPT_DATE.test(receiptDate)) throw new TypeError('A receipt date must be YYYY-MM-DD.');
-  return `attachment; filename="receipt-${receiptDate}.pdf"`;
+  return `${disposition === 'attachment' ? 'attachment' : 'inline'}; filename="receipt-${receiptDate}.pdf"`;
 }
 
 /** The receipt files, as the admin and customer handlers use them. */
@@ -88,9 +118,10 @@ export interface ReceiptFiles {
   delete(customerId: string, key: string): Promise<void>;
   /**
    * A presigned GET of a stored record's file that lasts 300 seconds, with
-   * `response-content-type=application/pdf`, `response-cache-control=no-store`
-   * and the disposition (D15). A key outside the customer's prefix throws a
-   * TypeError.
+   * `response-cache-control=no-store` and, by the disposition, the
+   * `response-content-type` and `response-content-disposition` of
+   * `contentType` and `contentDisposition` (D15). A key outside the
+   * customer's prefix and a date that is not YYYY-MM-DD throw a TypeError.
    */
   downloadUrl(customerId: string, key: string, disposition: FileDisposition, receiptDate: string): Promise<string>;
 }
@@ -140,7 +171,7 @@ export function createReceiptFiles(options: ReceiptFilesOptions): ReceiptFiles {
       const command = new GetObjectCommand({
         Bucket: bucket,
         Key: ownKey(key, customerId),
-        ResponseContentType: PDF_CONTENT_TYPE,
+        ResponseContentType: contentType(disposition),
         ResponseCacheControl: 'no-store',
         ResponseContentDisposition: contentDisposition(disposition, receiptDate),
       });

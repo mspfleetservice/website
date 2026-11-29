@@ -55,7 +55,6 @@ export type Reply<B> =
   | { readonly kind: 'error'; readonly status: ErrorStatusByCode[keyof ErrorStatusByCode]; readonly error: ApiError }
   | { readonly kind: 'redirect'; readonly status: 302 | 303; readonly location: string }
   | { readonly kind: 'page'; readonly status: 200; readonly html: string }
-  | { readonly kind: 'file'; readonly status: 200; readonly pdf: Buffer; readonly disposition: string }
   | { readonly kind: 'no-answer' };
 
 /** The status of each error code, from the contract's table. */
@@ -89,8 +88,6 @@ export const stubPage = (title: string): Reply<never> => ({
   // The data: icon keeps the browser from asking the host for a favicon.
   html: `<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><title>${title}</title><link rel="icon" href="data:,"></head><body><p>${title}</p></body></html>`,
 });
-/** A PDF answered directly, standing in for the presigned S3 link of the file routes. */
-export const pdfFile = (pdf: Buffer, disposition: string): Reply<never> => ({ kind: 'file', status: 200, pdf, disposition });
 /** No answer: the request fails as it does when the network is down. */
 export const noAnswer: Reply<never> = { kind: 'no-answer' };
 
@@ -289,12 +286,6 @@ export class FakeApi {
           status: 200,
           headers: this.#headers({ 'Content-Type': 'text/html; charset=utf-8' }),
           body: reply.html,
-        });
-      case 'file':
-        return route.fulfill({
-          status: 200,
-          headers: this.#headers({ 'Content-Type': 'application/pdf', 'Content-Disposition': reply.disposition }),
-          body: reply.pdf,
         });
       case 'no-answer':
         return route.abort('failed');

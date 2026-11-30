@@ -6,8 +6,8 @@
  * builds it when it is on (test/global-setup.ts says which build that is):
  * its text and nothing else, its landmarks,
  * headings, links and lists, the hours, the whole words and the addresses,
- * the logos, its two switches as this build sets them (the customer login on,
- * the photos off), its scripts, its head and its one inlined stylesheet.
+ * the logos, its switch as this build sets it (the customer login on), its
+ * scripts, its head and its one inlined stylesheet.
  * Section 9.3 of the site specification lists what is checked, and section
  * 6.9 of the portal specification the login link.
  *
@@ -466,7 +466,7 @@ describe('logos (section 6)', () => {
   });
 });
 
-describe('the login on, the photos off (section 2.2; portal section 6.9)', () => {
+describe('the login on (section 2.2; portal section 6.9)', () => {
   it("links the header and the footer menu to the customer app's home on its own host, once each", () => {
     expect(LOGIN).toBe(`https://${env.portalDomain}/`);
     const header = all('.login-link');
@@ -483,10 +483,23 @@ describe('the login on, the photos off (section 2.2; portal section 6.9)', () =>
     expect(all('a').filter((link) => attribute(link, 'href') === LOGIN)).toEqual([header[0], footer[0]]);
     expect(all('a').filter((link) => text(link) === LOGIN_TEXT)).toEqual([header[0], footer[0]]);
   });
+});
 
-  it('shows no photo', () => {
-    expect(all('.has-photo')).toHaveLength(0);
-    expect(all('picture')).toHaveLength(0);
+describe('the opening and the location, in their one layout (sections 3.4 and 3.8)', () => {
+  const shape = (node: ElementNode): string[] => elements(node).map((child) => [child.name, ...classes(child)].join('.'));
+
+  it('sets the opening as the masthead: the hero band holds its text and nothing else', () => {
+    const hero = one('section.hero');
+    expect(classes(hero)).toEqual(['hero']);
+    expect(shape(hero)).toEqual(['div.hero-text']);
+  });
+
+  it('sets the location as one wrapped grid of its heading and its four facts', () => {
+    const wrapper = elements(one('section#location'));
+    expect(wrapper).toHaveLength(1);
+    expect(classes(wrapper[0]!)).toEqual(['wrap', 'location']);
+    expect(shape(wrapper[0]!)).toEqual(['h2.display.section-title', 'div.facts']);
+    expect(shape(one('.facts', wrapper[0]!))).toEqual(['div.fact', 'div.fact', 'div.fact', 'div.fact']);
   });
 });
 
@@ -864,6 +877,16 @@ describe('stylesheet (section 9.3)', () => {
   it('keeps each fact whole across pages and no section heading at a page foot, in print (section 4.3)', () => {
     expect(declared('.fact', ['print']).get('break-inside')).toBe('avoid');
     expect(declared('.section-title', ['print']).get('break-after')).toBe('avoid');
+  });
+
+  it('stands the headline on a 4px white rule, and from 64rem sets the lede and the hours left of the buttons (AC20)', () => {
+    expect(declared('.hero h1').get('border-bottom')).toBe('4pxsolidvar(--white)');
+    const masthead = declared('.hero .hero-text', ['(width>=64rem)']);
+    expect(masthead.get('display')).toBe('grid');
+    expect(masthead.get('grid-template-columns')).toBe('minmax(0,1fr)auto');
+    expect(declared('.hero .hero-text>h1', ['(width>=64rem)']).get('grid-column')).toBe('1/-1');
+    expect(declared('.hero .hero-text>p', ['(width>=64rem)']).get('grid-column')).toBe('1');
+    expect(declared('.hero .actions', ['(width>=64rem)']).get('grid-area')).toBe('2/2/span2');
   });
 
   it('starts the focused skip link at the content edge, where the name starts (section 4.3)', () => {

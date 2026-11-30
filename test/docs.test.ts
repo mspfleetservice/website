@@ -2,10 +2,10 @@
  * README.md and DESIGN.md describe the repository as it is. Every repository
  * path either document names, in backticks or as a relative link, exists; a
  * file named without its folder exists in one of the source folders. The
- * folders a build or a test run writes are exempt, and so is the one folder
- * the photo runbook creates. Neither document carries a date or a year, nor
- * the wording of a change log, such as "acceptance run", "was found",
- * "found that", "retest" or "showed": each describes how things are, not how they got there.
+ * folders a build or a test run writes are exempt. Neither document carries
+ * a date or a year, nor the wording of a change log, such as "acceptance
+ * run", "was found", "found that", "retest" or "showed": each describes how
+ * things are, not how they got there.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -19,9 +19,6 @@ const shared = JSON.parse(read('infra/env/shared.json')) as { githubOwner: strin
 
 /** The folders a build or a test run writes, which a document names before they exist. */
 const written = /^(?:dist|build|coverage|test-results|playwright-report|_astro|api\/dist|infra\/build)(?:\/|$)/;
-
-/** The folder the photo runbook tells the reader to create. */
-const created = new Set(['src/assets/photos/']);
 
 /** The repository's name on GitHub, which looks like a path. */
 const repository = `${shared.githubOwner}/${shared.githubRepo}`;
@@ -51,9 +48,9 @@ function namedPaths(text: string): string[] {
   return [...new Set(tokens)].filter((token) => pathLike.test(token) && (token.includes('/') || fileExtension.test(token)));
 }
 
-/** Whether a named path is in the repository, or is one a build writes or a runbook creates. */
+/** Whether a named path is in the repository, or is one a build writes. */
 function resolves(path: string): boolean {
-  if (written.test(path) || created.has(path) || path === repository) return true;
+  if (written.test(path) || path === repository) return true;
   if (existsSync(join(root, path))) return true;
   const bare = path.replace(/\/$/, '');
   return !bare.includes('/') && names.has(bare);
@@ -106,10 +103,6 @@ describe('the change-log check', () => {
 });
 
 describe('the exemptions', () => {
-  it('cover a folder the repository does not hold', () => {
-    expect([...created].filter((path) => existsSync(join(root, path)))).toEqual([]);
-  });
-
   it('find a file named without its folder, and miss a name that is nowhere', () => {
     expect(resolves('site-env.ts')).toBe(true);
     expect(resolves('no-such-file.ts')).toBe(false);

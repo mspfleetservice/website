@@ -17,7 +17,7 @@
  *   temporary folder (test/astro.full-site.config.mjs while the switch is
  *   off, test/astro.card.config.mjs while it is on), so both designs keep
  *   their tests whichever is published;
- * - the options build, the full site with both of its switches on
+ * - the options build, the full site with every switch on
  *   (test/astro.options.config.mjs), also always built into the temporary
  *   folder, handed to the tests as inject('optionsDistDir');
  * - the environment's name, handed to them as inject('siteEnv').
@@ -43,7 +43,7 @@ declare module 'vitest' {
     fullSiteDistDir: string;
     /** Absolute path of the card's build: the site's build while fullSite is off, otherwise one built for the tests. */
     cardDistDir: string;
-    /** Absolute path of the full site built with both of its switches on. */
+    /** Absolute path of the full site built with every switch on. */
     optionsDistDir: string;
     /** The site environment every build is for. */
     siteEnv: SiteEnvName;

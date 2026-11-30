@@ -6,10 +6,10 @@
  * is written only in the two environment files, infra/env/msp-dev.json and
  * infra/env/msp-prod.json; in the site, the API and the templates it appears
  * only after an "@", in an email address. public/ and src/assets/ hold only
- * the files the site ships. In this build the customer login is on and the
- * two photos are off. The card's own words live in src/data/card.ts, which
- * only the card and its structured data read, and the card reads none of the
- * full site's wording; test/page.test.ts checks the same in the builds.
+ * the files the site ships. In this build the customer login is on. The
+ * card's own words live in src/data/card.ts, which only the card and its
+ * structured data read, and the card reads none of the full site's wording;
+ * test/page.test.ts checks the same in the builds.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -203,16 +203,8 @@ describe('shipped files', () => {
     expect(read(join('src', 'card', 'pages', 'robots.txt.ts'))).toMatch(/^import robots from '\.\.\/\.\.\/\.\.\/public\/robots\.txt\?raw';$/m);
   });
 
-  it('keeps src/assets/ to the logos and the photos src/data/options.ts imports', () => {
-    const imported = [...read('src/data/options.ts').matchAll(/from '\.\.\/assets\/photos\/([^']+)'/g)].map((match) => match[1]!);
-    expect(readdirSync(join(root, 'src/assets')).filter((name) => name !== 'makes' && name !== 'photos')).toEqual([]);
-    const photosDir = join(root, 'src/assets/photos');
-    const photos = existsSync(photosDir) ? readdirSync(photosDir) : [];
-    expect(photos.sort()).toEqual(imported.sort());
-  });
-
-  it('has no photo folder in this build', () => {
-    expect(existsSync(join(root, 'src/assets/photos'))).toBe(false);
+  it('keeps src/assets/ to the logos', () => {
+    expect(readdirSync(join(root, 'src/assets'))).toEqual(['makes']);
   });
 });
 
@@ -232,10 +224,12 @@ describe("this build's switches", () => {
     );
   });
 
-  it('turns the customer login on and leaves both photos off', () => {
+  it('turns the customer login on', () => {
     expect(options.customerLogin).toBe(true);
-    expect(options.photos.opening).toBeNull();
-    expect(options.photos.location).toBeNull();
+  });
+
+  it('has these two switches and no other', () => {
+    expect(Object.keys(options).sort()).toEqual(['customerLogin', 'fullSite']);
   });
 });
 

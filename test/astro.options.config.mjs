@@ -13,7 +13,7 @@ if ((process.env.SITE_APP ?? 'site') !== 'site') {
 }
 
 /**
- * The full site with both of its switches on, for test/options.test.ts: the full-site config
+ * The full site with every switch on, for test/options.test.ts: the full-site config
  * (test/astro.full-site.config.mjs) with the fixture's switches. The shipped config is unchanged.
  * The object is typed as AstroUserConfig, so the spread of the shipped config type-checks under
  * defineConfig's locale inference.

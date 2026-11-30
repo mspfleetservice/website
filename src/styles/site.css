@@ -2,8 +2,7 @@
  * The site's one stylesheet. Page.astro imports it, and the build writes it into each page
  * (build.inlineStylesheets in astro.config.mjs). Black and white grounds, one steel
  * band, red only on what you press; one Archivo variable face; a sticky black header with the
- * Main navigation inline from 70rem and behind a menu button below it; the no-photo and the
- * with-photo states of the two photo slots; forced colors and print.
+ * Main navigation inline from 70rem and behind a menu button below it; forced colors and print.
  */
 
 @font-face {
@@ -398,7 +397,11 @@ a { color: inherit; }
   .header-call { margin-left: clamp(0.25rem, 1vw, 1rem); }
 }
 
-/* Opening */
+/*
+ * Opening: type on black, set like a masthead. The headline stands on a heavy white rule, the same
+ * rule the vehicles and the services stand on. Below 64rem the lede, the hours and the buttons
+ * follow in one column.
+ */
 .hero {
   --cw: min(100% - 2 * var(--gutter), var(--measure));
   display: grid;
@@ -414,7 +417,8 @@ a { color: inherit; }
 
 .hero h1 {
   font-size: var(--h1);
-  max-width: 14em;
+  padding-bottom: clamp(1rem, 0.8rem + 1vw, 1.75rem);
+  border-bottom: 4px solid var(--white);
 }
 
 .hero-lede {
@@ -448,59 +452,20 @@ a { color: inherit; }
   .actions .button { width: 100%; }
 }
 
-/*
- * No photo (the shipped state): the opening is type on black, set like a masthead. The headline
- * stands on a heavy white rule, the same rule the vehicles and the services stand on. Below 64rem
- * the lede, the hours and the buttons follow in one column. From 64rem the headline runs across
- * the measure, and under the rule the lede and the hours take the left while the buttons hold the right.
- */
-.hero:not(.has-photo) h1 {
-  max-width: none;
-  padding-bottom: clamp(1rem, 0.8rem + 1vw, 1.75rem);
-  border-bottom: 4px solid var(--white);
-}
+/* From 64rem the headline runs across the measure, and under its rule the lede and the hours take the left while the buttons hold the right. */
 @media (min-width: 64rem) {
-  .hero:not(.has-photo) .hero-text {
+  .hero .hero-text {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: clamp(2rem, 4vw, 4.5rem);
     align-items: start;
   }
-  .hero:not(.has-photo) .hero-text > h1 { grid-column: 1 / -1; }
-  .hero:not(.has-photo) .hero-text > p { grid-column: 1; }
-  .hero:not(.has-photo) .actions {
+  .hero .hero-text > h1 { grid-column: 1 / -1; }
+  .hero .hero-text > p { grid-column: 1; }
+  .hero .actions {
     grid-column: 2;
     grid-row: 2 / span 2;
     margin-top: clamp(1rem, 0.85rem + 0.7vw, 1.5rem);
-  }
-}
-
-/* With a photo: the photo sits under the text on phones and tablets, and fills the right of the band from 64rem. */
-/* The picture box is sized by the layout (a ratio, or the height of the text beside it); the image fills it and never sets it. */
-.photo { position: relative; display: block; overflow: hidden; }
-.photo img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
-
-.hero-photo {
-  grid-column: 1 / -1;
-  aspect-ratio: 4 / 3;
-  background: var(--panel);
-}
-@media (min-width: 40rem) and (max-width: 63.99rem) {
-  .hero-photo { aspect-ratio: 16 / 9; }
-}
-@media (min-width: 64rem) {
-  .hero.has-photo {
-    grid-template-columns: 1fr calc(var(--cw) * 7 / 12) calc(var(--cw) * 5 / 12) 1fr;
-  }
-  .hero.has-photo .hero-text {
-    grid-column: 2;
-    padding-right: clamp(2rem, 4vw, 4.5rem);
-    align-self: center;
-  }
-  .hero-photo {
-    grid-column: 3 / -1;
-    aspect-ratio: auto;
-    min-height: 28rem;
   }
 }
 
@@ -730,9 +695,8 @@ a { color: inherit; }
 }
 
 /*
- * Location and hours. No photo (the shipped state): the four facts are one column on phones and a
- * two by two grid from 40rem, across the whole measure. With a photo, the facts take seven twelfths
- * from 64rem and the photo the rest.
+ * Location and hours: the four facts are one column on phones and a two by two grid from 40rem,
+ * across the whole measure.
  */
 .location {
   display: grid;
@@ -767,20 +731,6 @@ a { color: inherit; }
 .fact .button { margin-top: 1rem; }
 .fact .text-link { display: inline-block; padding-block: 0.25rem; text-decoration-thickness: 2px; text-decoration-color: var(--red); }
 .fact .text-link:hover { text-decoration-thickness: 3px; }
-
-.location-photo { aspect-ratio: 4 / 3; background: var(--steel); }
-@media (min-width: 40rem) and (max-width: 63.99rem) {
-  .location-photo { aspect-ratio: 16 / 9; }
-}
-@media (min-width: 64rem) {
-  .location.has-photo {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    column-gap: clamp(2.5rem, 5vw, 5rem);
-    align-items: start;
-  }
-  .location.has-photo .section-title { grid-column: 1 / -1; }
-  .location-photo { aspect-ratio: auto; align-self: stretch; min-height: 20rem; }
-}
 
 /* Not found */
 .not-found { padding-block: var(--band-pad); }
@@ -841,15 +791,14 @@ a { color: inherit; }
   .step::before { forced-color-adjust: none; background: CanvasText; }
   .vehicle, .service-icon { stroke: CanvasText; }
   .makes-list { forced-color-adjust: none; background: #FFFFFF; padding: 1rem; }
-  .photo { border: 1px solid CanvasText; }
 }
 
-/* Print: dark text on white; no menus, buttons or photos; the facts and the makes stay, each fact whole. */
+/* Print: dark text on white; no menus or buttons; the facts and the makes stay, each fact whole. */
 @media print {
   .site-header { position: static; background: none; color: #000; border-bottom-color: #000; }
-  .skip-link, .site-nav, .header-call, .footer-menu-col, .actions, .fact .button, .photo { display: none; }
+  .skip-link, .site-nav, .header-call, .footer-menu-col, .actions, .fact .button { display: none; }
   .hero, .site-footer, .band-steel { background: none; color: #000; }
-  .hero:not(.has-photo) h1 { border-bottom-color: #000; }
+  .hero h1 { border-bottom-color: #000; }
   .hero-lede, .footer-line, .footer-title, .footer-legal { color: #000; }
   .hero-text { padding-block: 1.5rem; }
   .band { padding-block: 1.5rem; }

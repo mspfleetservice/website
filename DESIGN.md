@@ -135,7 +135,7 @@ The full site is a normal website for phones and desks, read from top to bottom 
 
 The two apps, the customer app with a customer's receipts and the admin app with the shop's customers, are tools rather than pages to read, so they have an application shell of their own instead of the full site's header and footer: a black sidebar at the left with the shop's name, the app's entries and, last, Sign out; a rail of icons on a tablet; a drawer behind a "Menu" button on a phone. Beside it each page is one white band. They keep the full site's type, tokens, buttons, links, rules and focus rings, so the shop looks the same everywhere.
 
-Its own idea is the heavy rule things stand on, as vehicles stand on a shop floor. The three vehicle drawings stand on one ground rule, the three services sit under one rule, the four steps run on one track, each fact sits under a short rule, and while there is no photo the headline stands on a white rule across the opening. Structure comes from those rules and from hairlines, never from boxes. The system is flat: no shadows, gradients or cards.
+Its own idea is the heavy rule things stand on, as vehicles stand on a shop floor. The three vehicle drawings stand on one ground rule, the three services sit under one rule, the four steps run on one track, each fact sits under a short rule, and the headline stands on a white rule across the opening. Structure comes from those rules and from hairlines, never from boxes. The system is flat: no shadows, gradients or cards.
 
 **Key Characteristics:**
 - Black and white grounds and one steel band; red only on what you press.
@@ -158,8 +158,8 @@ Two grounds, black and white, one cool steel band between them, and one red that
 - **Shop Black** (`black`): the header, the opening and the footer; every heavy rule on white and steel; the border and text of the dark outline button, and its fill on hover; the step markers; the line drawings and the service icons; the focus ring on light bands; the browser's theme color. In the apps, the bar, the sidebar, the rail's tooltips and the drawer; on their white band, the input borders, the file button's divider, the rules above a notice and the receipt list and under the customer table's head, the rule beside a field in error, and the dialog's border.
 - **Ink** (`ink`): text on white and on steel, 18.74:1 on white and 16.14:1 on steel. At 99 percent opacity it is the ground of selected text on light bands.
 - **White** (`white`): the white bands and text on black; the headline's rule in the opening; the border of the light outline button, and its fill on hover; the focus ring on dark bands; the ground of the skip link; in the apps, the sidebar's text and the 4px rule beside its current entry. At 99 percent opacity it is the ground of selected text on dark bands.
-- **Steel** (`steel`): the How it works band, the one band that is neither black nor white; the ground of the location photo while it loads; the page ground of the sign-in pages in light mode.
-- **Panel** (`panel`): the open phone menu; the ground of the opening photo while it loads.
+- **Steel** (`steel`): the How it works band, the one band that is neither black nor white; the page ground of the sign-in pages in light mode.
+- **Panel** (`panel`): the open phone menu.
 - **Muted on Dark** (`on-dark-muted`): secondary text on black: the lede, the footer's description, headings and notice, and the customer login link. It measures 10.92:1 on black and 9.32:1 on the panel.
 - **Muted on Light** (`on-light-muted`): secondary text on white and steel: the service lines, the fact labels, the after-hours note and the sentence on the 404 page; on the apps' white band, a loading notice, the receipt dates and sizes, field hints, the table's and the details' labels, the help text and the sentence of the signed-out, no-access and 404 pages. It measures 8.48:1 on white and 7.30:1 on steel.
 - **Dark Hairline** (`rule-dark`): hairlines on black: under the header, under each link of the phone menu, under the footer's name and description, above the trademark notice, and before the login link in the wide header; the menu button's border at rest, and in the apps the border of "Menu" and "Close menu".
@@ -212,9 +212,9 @@ The content sits in one centered column: the measure (`80rem`, `spacing.measure`
 - **30rem tall:** from it the header is sticky; below it the header scrolls with the page.
 - **36rem and 72rem wide:** the makes go from two across to four, and from four to one row of eight with equal gaps.
 - **37.5rem wide:** from it the header Call shows the phone number beside the word Call.
-- **40rem wide:** the facts and the footer columns go two by two; the photo boxes change from 4:3 to 16:9.
+- **40rem wide:** the facts and the footer columns go two by two.
 - **48rem wide:** the vehicles go from one column to three equal bays.
-- **64rem wide:** the services become three plates, the steps four on a track, the opening's text two columns, and the footer four columns; a configured photo moves beside the text.
+- **64rem wide:** the services become three plates, the steps four on a track, the opening's text two columns, and the footer four columns.
 - **70rem wide:** the menu sits inline in the header, and the header grows to 4.75rem.
 
 **The apps' breakpoints**, also in rem:
@@ -225,12 +225,9 @@ The content sits in one centered column: the measure (`80rem`, `spacing.measure`
 
 An app page's content is the measure inside the white band, beside the rail or the sidebar, which takes `4rem` or `16rem` of the width plus the left safe area. Below 40rem the page's scroll padding is the bar's 4rem plus the top safe area plus 1rem; from 40rem nothing sits above the content, and it is 1rem.
 
-**The two photo slots.** Each slot exists only when a photo is configured; this build has none.
-- **Opening, no photo (shipped):** a masthead on black. The headline stands on a 4px white rule that spans the content width. Below 64rem one column follows it: the lede, the hours, the buttons. From 64rem the text is a grid of `minmax(0, 1fr) auto` with a column gap of `clamp(2rem, 4vw, 4.5rem)`: the headline spans both columns on one line, the lede and the hours take the left column under the rule, and the two buttons take the right column, top-aligned with the lede.
-- **Opening, with a photo:** the headline has no rule. Below 64rem the photo follows the text at full width, 4:3 below 40rem and 16:9 from 40rem. From 64rem the band has four columns (`1fr`, seven twelfths of the content width, five twelfths of it, `1fr`): the text sits in the second, vertically centered, and the photo fills the third and the fourth to the right edge, as tall as the band and at least 28rem.
-- **Location, no photo (shipped):** the four facts span the measure, one column below 40rem and two by two from 40rem, so they read as a data sheet.
-- **Location, with a photo:** below 64rem the photo follows the facts at the content width, 4:3, then 16:9 from 40rem. From 64rem the facts and the photo share `minmax(0, 7fr) minmax(0, 5fr)` with the heading across both, and the photo stretches to the facts' height, at least 20rem.
-- **The photo box:** the layout sizes the box (a ratio, or the height of the text beside it); the image inside it is absolutely positioned and covers it (`object-fit: cover`, centered), so a photo never sets its band's height. While it loads, the box shows the Panel (opening) or Steel (location).
+**The opening and the location.**
+- **Opening:** a masthead on black. The headline stands on a 4px white rule that spans the content width. Below 64rem one column follows it: the lede, the hours, the buttons. From 64rem the text is a grid of `minmax(0, 1fr) auto` with a column gap of `clamp(2rem, 4vw, 4.5rem)`: the headline spans both columns on one line, the lede and the hours take the left column under the rule, and the two buttons take the right column, top-aligned with the lede.
+- **Location:** the four facts span the measure, one column below 40rem and two by two from 40rem, so they read as a data sheet.
 
 ## Elevation & Depth
 
@@ -244,7 +241,7 @@ In the apps: the phone's bar is sticky from 30rem tall, as the full site's heade
 ## Shapes
 
 - **Corners:** 3px on controls only, the buttons, the menu button and the inputs (`rounded.control`). Everything else is square, the confirmation dialog, the drawer, the sidebar's entries and the tooltips too.
-- **Rules:** 4px black for the vehicles' ground and above the services, beside a field in error, and 4px white under the headline when there is no photo and beside the apps' current entry; 3px black for the step track, above each fact, above a notice and the receipt list, and under the customer table's head; 1px hairlines everywhere else. The step markers are 15px black squares set on the track.
+- **Rules:** 4px black for the vehicles' ground and above the services, beside a field in error, and 4px white under the headline and beside the apps' current entry; 3px black for the step track, above each fact, above a notice and the receipt list, and under the customer table's head; 1px hairlines everywhere else. The step markers are 15px black squares set on the track.
 - **Line drawings:** the three vehicles are side views facing right, drawn to one scale on one ground line, in black with a 2.25 stroke that does not scale with the drawing (`vector-effect: non-scaling-stroke`), round joins and caps, and no fill.
 - **Icons:** the interface icons sit on a 24-unit grid with a 2-unit square stroke in `currentColor`, sized 1.25em beside their words (`src/components/Icon.astro`). Phone, pin, clock, person, menu and close are the full site's own drawings. Receipt, users and log-out, the apps' Receipts, Customers and Sign out, are the path data of the [Lucide](https://lucide.dev/icons/) icons of those names, drawn with the same stroke; Lucide is under the ISC License and its log-out derives from Feather, under the MIT License, and both notices are kept in the component. The three service icons (a drop, a wrench, a gauge) sit on the same grid with a 1.6-unit round stroke in black, 2.5rem square. Every drawing and icon is hidden from assistive technology; the words beside it say the same.
 
@@ -276,7 +273,7 @@ Square controls with 3px corners, weight 650 and a 2px border, the icon and the 
 Colors change over 160ms on `cubic-bezier(0.16, 1, 0.3, 1)`. The transitions and the 1px press exist only under `prefers-reduced-motion: no-preference`; with reduced motion the colors change at once. On iOS the press shows the system tap highlight.
 
 ### Opening
-The black band under the header, named by its headline. The headline in Display; the lede in Body Large, Muted on Dark, at most 32em wide, its lines balanced; the hours line with the clock icon in Body at 600, balanced too, so it breaks after "9:00 PM," when it needs two lines; then the actions: the red Call with the number and "Get directions" as a light outline button, both large. Without a photo it is the masthead of the Layout section; with one, the photo takes the right five twelfths from 64rem and sits under the text below it.
+The black band under the header, named by its headline. The headline in Display; the lede in Body Large, Muted on Dark, at most 32em wide, its lines balanced; the hours line with the clock icon in Body at 600, balanced too, so it breaks after "9:00 PM," when it needs two lines; then the actions: the red Call with the number and "Get directions" as a light outline button, both large. It is set as the masthead that **Layout** describes.
 
 ### Vehicle bays
 Three bays, each a line drawing standing on its floor, a 4px black rule, with the vehicle name in Title under it. Below 48rem the bays stack, each on its own rule. From 48rem they are three equal bays whose floors join into one continuous rule through the gaps, with Light Hairlines rising between the bays.
@@ -357,8 +354,8 @@ Both apps sign in on Cognito's managed login pages. Cognito styles them from a s
 - **Contrast:** the button words, the links and the page text are at least 4.5:1 against what they sit on, the form and the page ground, and the button and the focus ring at least 3:1, measured by `infra/test/app-template.test.ts` ([WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html), [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)).
 
 ### Forced colors and print
-- **Forced colors:** the rules, the step markers and the step track take the text color (`CanvasText`); the drawings and the service icons stroke in it; the makes strip keeps a white ground with 1rem of padding (`forced-color-adjust: none`), so the dark logos stay visible; a photo gets a `CanvasText` border. Everything else takes the system colors the browser forces. In the apps the rules, the hairlines, the input borders, the file button's divider, the dialog's border and the focus ring take `CanvasText`; a sidebar entry that is not current draws its start rule in `Canvas`, so only the current entry shows its rule, and a shown tooltip gets a `CanvasText` border.
-- **Print:** dark text on white (black, Ink and Muted on Light), with no colored ground. The header is static and uncolored, without its controls; the menu, the header Call, the buttons, the footer menu, the skip link and any photo are left out; the headline's rule prints black and text links print without underlines. The opening's text, the drawings, the makes in their own colors, the services, the steps and the four facts print; each fact stays whole on one page, and no section heading is left alone at the foot of a page. An app page prints only its white band, across the whole page: its heading, its receipts or its customers, one customer's details and the help text, all in black. The bar, the drawer, the sidebar, the skip link, the buttons, the forms, the dialogs and a loading notice are left out; the customer table prints whole, a receipt row or a detail never breaks across pages, and a block heading is never left alone at the foot of a page.
+- **Forced colors:** the rules, the step markers and the step track take the text color (`CanvasText`); the drawings and the service icons stroke in it; the makes strip keeps a white ground with 1rem of padding (`forced-color-adjust: none`), so the dark logos stay visible. Everything else takes the system colors the browser forces. In the apps the rules, the hairlines, the input borders, the file button's divider, the dialog's border and the focus ring take `CanvasText`; a sidebar entry that is not current draws its start rule in `Canvas`, so only the current entry shows its rule, and a shown tooltip gets a `CanvasText` border.
+- **Print:** dark text on white (black, Ink and Muted on Light), with no colored ground. The header is static and uncolored, without its controls; the menu, the header Call, the buttons, the footer menu and the skip link are left out; the headline's rule prints black and text links print without underlines. The opening's text, the drawings, the makes in their own colors, the services, the steps and the four facts print; each fact stays whole on one page, and no section heading is left alone at the foot of a page. An app page prints only its white band, across the whole page: its heading, its receipts or its customers, one customer's details and the help text, all in black. The bar, the drawer, the sidebar, the skip link, the buttons, the forms, the dialogs and a loading notice are left out; the customer table prints whole, a receipt row or a detail never breaks across pages, and a block heading is never left alone at the foot of a page.
 
 ## Do's and Don'ts
 
@@ -369,13 +366,11 @@ Both apps sign in on Cognito's managed login pages. Cognito styles them from a s
 - **Do** give every control the three states: hover, keyboard focus with the 3px ring of its band, and press.
 - **Do** keep motion under `prefers-reduced-motion: no-preference`.
 - **Do** keep the makes as logos, in their own colors, with nothing drawn around them.
-- **Do** show a photo only when one is configured.
 - **Do** keep Sign out the last entry of the apps' sidebar, and mark the current entry with its white rule and weight, never with color alone.
 
 ### Don't:
 - **Don't** add shadows, gradients or cards.
 - **Don't** add a second family or an italic.
-- **Don't** put a placeholder where a photo would go.
 - **Don't** add a label above a heading.
 - **Don't** add motion that is not a reply to the visitor.
 - **Don't** use red for anything that is not pressed.

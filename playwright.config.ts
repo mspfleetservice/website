@@ -4,18 +4,23 @@
  * the site on 4321, the customer app on 4322 and the admin app on 4323.
  * Locally the builds are dist/<app>, which `pnpm build` writes; in CI they are
  * the msp-prod builds, build/site/msp-prod/<app>, which the workflow builds
- * before it runs these tests.
+ * before it runs these tests. The site is served as it ships, in the design
+ * the fullSite switch of src/data/options.ts picks. The full site, its other
+ * design, is served on 4324 from the private preview build,
+ * build/preview/site, which its web server builds first with
+ * `pnpm build:preview`, for the environment in SITE_ENV (msp-prod when it is
+ * not set, as for `pnpm build`).
  *
  * Playwright starts every web server before any test and gives each project
  * one browser (https://playwright.dev/docs/test-webserver,
  * https://playwright.dev/docs/test-projects), so the servers are listed once
- * here, and each app has four projects: Chromium and WebKit, each at a phone
- * and a desktop viewport. A project runs the specs of its app's folder,
- * e2e/<app>/, with that app's server as its base URL, since with several web
- * servers the base URL is set by hand.
+ * here, and each server has four projects: Chromium and WebKit, each at a
+ * phone and a desktop viewport. A project runs the specs of its server's
+ * folder, e2e/<server>/, with that server as its base URL, since with several
+ * web servers the base URL is set by hand.
  */
 import { defineConfig, devices, type Project } from '@playwright/test';
-import { apps, buildOf, originOf, portOf } from './e2e/fixtures/servers.ts';
+import { appOf, buildOf, originOf, portOf, servers } from './e2e/fixtures/servers.ts';
 import type { AppOptions } from './e2e/fixtures/test.ts';
 
 const engines = [
@@ -28,23 +33,26 @@ const viewports = [
   { name: 'desktop', size: { width: 1280, height: 800 } },
 ] as const;
 
-const projects: Project<object, AppOptions>[] = apps.flatMap((app) =>
+const projects: Project<object, AppOptions>[] = servers.flatMap((server) =>
   engines.flatMap((engine) =>
     viewports.map((viewport) => ({
-      name: `${app}-${engine.name}-${viewport.name}`,
-      testDir: `e2e/${app}`,
-      use: { ...engine.device, viewport: viewport.size, baseURL: originOf(app), app },
+      name: `${server}-${engine.name}-${viewport.name}`,
+      testDir: `e2e/${server}`,
+      use: { ...engine.device, viewport: viewport.size, baseURL: originOf(server), app: appOf(server) },
     })),
   ),
 );
 
+const serve = (server: (typeof servers)[number]): string => `node e2e/serve.mjs ${buildOf(server)} ${portOf[server]}`;
+
 export default defineConfig<object, AppOptions>({
   testDir: 'e2e',
   forbidOnly: Boolean(process.env.CI),
-  webServer: apps.map((app) => ({
-    command: `node e2e/serve.mjs ${buildOf(app)} ${portOf[app]}`,
-    url: originOf(app),
-    reuseExistingServer: false,
-  })),
+  webServer: servers.map((server) =>
+    server === 'full-site'
+      ? // The preview is built here, so a run never serves a stale one; a build takes longer than the default minute allows.
+        { command: `pnpm build:preview && ${serve(server)}`, url: originOf(server), reuseExistingServer: false, timeout: 240_000 }
+      : { command: serve(server), url: originOf(server), reuseExistingServer: false },
+  ),
   projects,
 });

@@ -82,14 +82,18 @@ let env: SiteEnv;
 let pages: Record<Name, Page>;
 let siteHome: Page;
 let siteNotFound: Page;
+/** The shipped site's home and 404 pages: the card's while the fullSite switch is off. */
+let shippedSite: Page[];
 
 beforeAll(() => {
   const built = inject('appDistDirs');
   dirs = { portal: built.portal, admin: built.admin };
   env = readSiteEnv(inject('siteEnv'));
   pages = Object.fromEntries(NAMES.map((name) => [name, loadPage(dirs[expected(name).app], expected(name).file)])) as Record<Name, Page>;
-  siteHome = loadPage(built.site, 'index.html');
-  siteNotFound = loadPage(built.site, '404.html');
+  // The full site's pages, whose head and marketing parts the app pages share or leave out.
+  siteHome = loadPage(inject('fullSiteDistDir'), 'index.html');
+  siteNotFound = loadPage(inject('fullSiteDistDir'), '404.html');
+  shippedSite = ['index.html', '404.html'].map((file) => loadPage(built.site, file));
 });
 
 /** The text of an element as it reads in a line: its text nodes joined, with no break at the edges of inner elements, white space collapsed. */
@@ -230,9 +234,10 @@ describe('the app shell: head (section 6.2)', () => {
     }
   });
 
-  it('keeps the public pages indexable', () => {
-    expect(siteHome.all('meta[name="robots"]')).toHaveLength(0);
-    expect(siteNotFound.all('meta[name="robots"]')).toHaveLength(0);
+  it('gives the public pages their own robots meta, noindex and nofollow, until the owner publishes the site', () => {
+    for (const page of [siteHome, siteNotFound, ...shippedSite]) {
+      expect(page.all('meta[name="robots"]').map((meta) => attribute(meta, 'content'))).toEqual(['noindex, nofollow']);
+    }
   });
 });
 

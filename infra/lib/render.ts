@@ -126,11 +126,22 @@ function testRecipientIdentities(recipients: readonly string[]): Record<string, 
 const header = (key: string, value: string): string[] => [`      - key: ${key}`, `        value: ${value}`];
 
 /**
- * An app's custom headers in Amplify's custom-header YAML format (section
- * 8.4). X-Robots-Tag is added only when `noindex` is true: on the site where
- * search indexing is off (msp-dev), and on the two apps always (D32, D36).
+ * X-Robots-Tag of the site in both environments: the site is not published
+ * until the owner says so, so its pages stay out of search results and their
+ * links are not followed. Google's robots meta specification combines rules
+ * in a comma-separated list
+ * (https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag).
  */
-function amplifyHeaders(noindex: boolean): string {
+const SITE_ROBOTS = 'noindex, nofollow';
+
+/** X-Robots-Tag of the customer app and the admin app in both environments (D32, D36). */
+const APP_ROBOTS = 'noindex';
+
+/**
+ * An app's custom headers in Amplify's custom-header YAML format (section
+ * 8.4), with `robots` as the value of its X-Robots-Tag on every path.
+ */
+function amplifyHeaders(robots: string): string {
   return [
     'customHeaders:',
     "  - pattern: '**'",
@@ -140,7 +151,7 @@ function amplifyHeaders(noindex: boolean): string {
     ...header('X-Frame-Options', 'DENY'),
     ...header('Content-Security-Policy', `"frame-ancestors 'none'"`),
     ...header('Referrer-Policy', 'strict-origin-when-cross-origin'),
-    ...(noindex ? header('X-Robots-Tag', 'noindex') : []),
+    ...header('X-Robots-Tag', robots),
     "  - pattern: '_astro/**'",
     '    headers:',
     ...header('Cache-Control', 'public, max-age=31536000, immutable'),
@@ -237,11 +248,11 @@ export function tokenValues(env: SiteEnv, shared: SharedEnv): TokenValues {
       moved('/signed-out/<*>', `${portalOrigin}/signed-out/<*>`),
       NOT_FOUND_RULE,
     ],
-    AMPLIFY_HEADERS: amplifyHeaders(!env.searchIndexing),
+    AMPLIFY_HEADERS: amplifyHeaders(SITE_ROBOTS),
     PORTAL_RULES: [NOT_FOUND_RULE],
     ADMIN_RULES: [NOT_FOUND_RULE],
-    PORTAL_HEADERS: amplifyHeaders(true),
-    ADMIN_HEADERS: amplifyHeaders(true),
+    PORTAL_HEADERS: amplifyHeaders(APP_ROBOTS),
+    ADMIN_HEADERS: amplifyHeaders(APP_ROBOTS),
     SUBDOMAIN_SETTINGS: [
       { Prefix: '', BranchName: BRANCH },
       ...env.redirectDomains.map((domain) => ({ Prefix: subdomain(domain), BranchName: BRANCH })),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { business } from '../src/data/business';
-import { autoRepairJsonLd, jsonLdText } from '../src/lib/structuredData';
+import { card } from '../src/data/card';
+import { autoRepairJsonLd, cardJsonLd, jsonLdText } from '../src/lib/structuredData';
 
 describe('autoRepairJsonLd', () => {
   const url = 'https://example.com/';
@@ -66,6 +67,30 @@ describe('autoRepairJsonLd', () => {
     for (const key of ['geo', 'image', 'logo', 'legalName', 'sameAs', 'areaServed', 'priceRange']) {
       expect(data).not.toHaveProperty(key);
     }
+  });
+});
+
+describe("cardJsonLd, for the card, which shows no hours and has its own words", () => {
+  const url = 'https://example.com/';
+  const data = cardJsonLd(business, url);
+
+  it("is autoRepairJsonLd with the card's description and without the opening hours, in the same order", () => {
+    const { openingHoursSpecification, ...rest } = autoRepairJsonLd(business, url);
+    expect(openingHoursSpecification).toBeDefined();
+    expect(data).toEqual({ ...rest, description: card.description });
+    expect(Object.keys(data)).toEqual(['@context', '@type', 'name', 'description', 'url', 'telephone', 'email', 'address']);
+  });
+
+  it("carries the card's description, never the full site's", () => {
+    expect(data['description']).toBe('Repair for shuttle vans and other vehicles.');
+    expect(JSON.stringify(data)).not.toContain(business.description);
+    expect(JSON.stringify(data)).not.toContain(business.specialty);
+    expect(JSON.stringify(autoRepairJsonLd(business, url))).not.toContain(card.serves);
+  });
+
+  it('carries the url it is given and nothing about hours', () => {
+    expect(data['url']).toBe(url);
+    expect(JSON.stringify(data)).not.toMatch(/opening|hours|dayOfWeek|opens|closes/i);
   });
 });
 

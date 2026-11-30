@@ -42,8 +42,6 @@ export interface SiteEnv {
   readonly mailDomain: string;
   /** The addresses the SES sandbox may send to; none in msp-prod. */
   readonly sesTestRecipients: readonly string[];
-  /** Whether search engines may index the public pages. */
-  readonly searchIndexing: boolean;
   /** Always false: no template has an edge firewall. */
   readonly edgeFirewall: false;
 }
@@ -73,7 +71,6 @@ const SITE_ENV_FIELDS = [
   'alertEmail',
   'mailDomain',
   'sesTestRecipients',
-  'searchIndexing',
   'edgeFirewall',
 ] as const satisfies readonly (keyof SiteEnv)[];
 
@@ -158,7 +155,6 @@ export function checkSiteEnv(name: SiteEnvName, data: unknown): SiteEnv {
     fail('sesTestRecipients', `must be a list of addresses, each ending in ${COMPANY_MAIL}`);
   }
   if (name === 'msp-prod' && (recipients as unknown[]).length > 0) fail('sesTestRecipients', 'must be empty in msp-prod');
-  if (typeof env['searchIndexing'] !== 'boolean') fail('searchIndexing', 'must be true or false');
   if (env['edgeFirewall'] !== false) fail('edgeFirewall', 'must be false: no template has an edge firewall');
 
   return env as unknown as SiteEnv;

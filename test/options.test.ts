@@ -4,7 +4,8 @@
  * login link in the header panel and the footer menu of both pages, which
  * leads to the customer app's home, https://{PortalDomain}/ of the build's
  * environment (section 6.9 of the portal specification), the two photos as
- * Astro pictures, the files they name, and otherwise the shipped page's text.
+ * Astro pictures, the files they name, and otherwise the text of the full
+ * site's page as the shipped switches build it (inject('fullSiteDistDir')).
  * Section 9.4 of the site specification lists what is checked.
  */
 import { existsSync } from 'node:fs';
@@ -26,7 +27,7 @@ beforeAll(() => {
   LOGIN = portalHref(readSiteEnv(inject('siteEnv')));
   home = loadPage(dir, 'index.html');
   notFound = loadPage(dir, '404.html');
-  shipped = loadPage(inject('distDir'), 'index.html');
+  shipped = loadPage(inject('fullSiteDistDir'), 'index.html');
 });
 
 const WIDTHS = [640, 960, 1280, 1600, 1920, 2400];
@@ -135,9 +136,9 @@ describe('photos (section 5)', () => {
 });
 
 describe('the rest of the page (section 3.13)', () => {
-  it('reads as the shipped page apart from the two login links and the two pictures', () => {
+  it("reads as the full site's page with the shipped switches apart from the two login links and the two pictures", () => {
     const skip = (node: ElementNode): boolean => node.name === 'picture' || node.attributes['href'] === LOGIN;
-    // The shipped page has the login on as well (section 6.9 of the portal specification), so its two links are left out of both.
+    // The full site's page has the login on with the shipped switches as well (section 6.9 of the portal specification), so its two links are left out of both.
     expect(text(home.one('body'), skip)).toBe(text(shipped.one('body'), skip));
     expect(text(home.one('body'), skip)).not.toBe(text(home.one('body')));
   });

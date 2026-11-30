@@ -85,8 +85,11 @@ const NOT_FOUND = { Source: '/<*>', Target: '/404.html', Status: '404-200' };
 /** One Amplify custom header, as the custom-header YAML reads. */
 const header = (key: string, value: string) => ({ key, value });
 
-/** An app's custom headers of section 8.4, read from the custom-header YAML. */
-const customHeaders = (noindex: boolean) => ({
+/**
+ * An app's custom headers of section 8.4, read from the custom-header YAML,
+ * with `robots` as the X-Robots-Tag of every path.
+ */
+const customHeaders = (robots: string) => ({
   customHeaders: [
     {
       pattern: '**',
@@ -96,7 +99,7 @@ const customHeaders = (noindex: boolean) => ({
         header('X-Frame-Options', 'DENY'),
         header('Content-Security-Policy', "frame-ancestors 'none'"),
         header('Referrer-Policy', 'strict-origin-when-cross-origin'),
-        ...(noindex ? [header('X-Robots-Tag', 'noindex')] : []),
+        header('X-Robots-Tag', robots),
       ],
     },
     { pattern: '_astro/**', headers: [header('Cache-Control', 'public, max-age=31536000, immutable')] },
@@ -359,10 +362,11 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
           moved('/signed-out/<*>', `${portal}/signed-out/<*>`),
           NOT_FOUND,
         ],
-        noindex: envName === 'msp-dev',
+        // Not published until the owner says so, in both environments.
+        robots: 'noindex, nofollow',
       },
-      PortalApp: { name: 'portal', branch: 'PortalBranch', rules: [NOT_FOUND], noindex: true },
-      AdminApp: { name: 'admin', branch: 'AdminBranch', rules: [NOT_FOUND], noindex: true },
+      PortalApp: { name: 'portal', branch: 'PortalBranch', rules: [NOT_FOUND], robots: 'noindex' },
+      AdminApp: { name: 'admin', branch: 'AdminBranch', rules: [NOT_FOUND], robots: 'noindex' },
     };
     expect(resourcesOfType(doc(), 'AWS::Amplify::App').map(([id]) => id)).toEqual(Object.keys(apps));
     expect(resourcesOfType(doc(), 'AWS::Amplify::Branch').map(([id]) => id)).toEqual(
@@ -379,7 +383,7 @@ describe.each(SITE_ENV_NAMES)('app.yaml of %s', (envName) => {
         CustomRules: app.rules,
         CustomHeaders: expect.any(String),
       });
-      expect(parse(properties.CustomHeaders), id).toEqual(customHeaders(app.noindex));
+      expect(parse(properties.CustomHeaders), id).toEqual(customHeaders(app.robots));
       expect(props(app.branch), app.branch).toEqual({
         AppId: { 'Fn::GetAtt': [id, 'AppId'] },
         BranchName: 'main',

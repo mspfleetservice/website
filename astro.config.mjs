@@ -1,12 +1,23 @@
 // @ts-check
 import { createHash } from 'node:crypto';
 import { defineConfig } from 'astro/config';
+import { options } from './src/data/options.ts';
 import { readSiteEnv } from './src/lib/site-env.ts';
 import { appHost, appPaths, readSiteApp } from './src/lib/site-app.ts';
 import { noJsScript } from './src/scripts/no-js.mjs';
 
 const env = readSiteEnv(process.env.SITE_ENV ?? 'msp-prod');
 const app = readSiteApp(process.env.SITE_APP ?? 'site');
+/**
+ * The site's source folder follows the fullSite switch of src/data/options.ts:
+ * src/, the full site, when it is on, and src/card/, the one-screen card, when
+ * it is off. The two designs are two source folders, not one page that picks
+ * one, because a build inlines the CSS of every module a page imports,
+ * whether it renders it or not. The card also has its own public folder,
+ * public-card/, which holds only its favicon; its pages serve the site's one
+ * robots.txt (src/card/pages/robots.txt.ts).
+ */
+const paths = app === 'site' && !options.fullSite ? { ...appPaths(app), srcDir: './src/card', publicDir: './public-card' } : appPaths(app);
 /**
  * @param {string} text
  * @returns {import('astro').CspHash}
@@ -15,7 +26,7 @@ const sha256 = (text) => `sha256-${createHash('sha256').update(text, 'utf8').dig
 
 export default defineConfig({
   site: `https://${appHost(env, app)}`,
-  ...appPaths(app),
+  ...paths,
   build: { inlineStylesheets: 'always' },
   devToolbar: { enabled: false },
   security: {

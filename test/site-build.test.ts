@@ -68,6 +68,14 @@ describe('the three builds (sections 3.2, 6)', () => {
   });
 });
 
+describe("the full site's build, the site with the fullSite switch on", () => {
+  it('holds the same files as the shipped site, besides _astro/, and in _astro/ no script', () => {
+    const full = inject('fullSiteDistDir');
+    expect(files(full)).toEqual(PAGES.site);
+    expect(readdirSync(join(full, '_astro')).filter((name) => !/\.(woff2|svg)$/.test(name))).toEqual([]);
+  });
+});
+
 describe('the site build (section 6.9)', () => {
   it('has no page under portal/, admin/ or signed-out/', () => {
     for (const folder of ['portal', 'admin', 'signed-out']) expect(existsSync(join(dirs.site, folder)), folder).toBe(false);
@@ -81,8 +89,9 @@ describe('the site build (section 6.9)', () => {
 
 describe('the app builds (section 6)', () => {
   it("have no page of the marketing site: their root and 404 pages are the app's own", () => {
-    const siteHome = loadPage(dirs.site, 'index.html');
-    const site404 = loadPage(dirs.site, '404.html');
+    // The full site's pages, where the marketing header and footer are; the card has neither.
+    const siteHome = loadPage(inject('fullSiteDistDir'), 'index.html');
+    const site404 = loadPage(inject('fullSiteDistDir'), '404.html');
     for (const app of ['portal', 'admin'] as const) {
       for (const [file, public_] of [
         ['index.html', siteHome],

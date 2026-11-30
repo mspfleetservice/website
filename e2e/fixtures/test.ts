@@ -2,7 +2,8 @@
  * The test function of the browser tests, with their fixtures (section 9.3
  * of the portal specification):
  * - `app`: the app under test, site, portal or admin, which each project of
- *   playwright.config.ts sets; the project's base URL is that app's server;
+ *   playwright.config.ts sets; the project's base URL is the server of that
+ *   app's build, or for the site also the full site's preview build;
  * - `apiOrigin`: https://{ApiDomain} of the builds under test, read from the
  *   data-api-origin of the customer app's home page, so the tests follow the
  *   builds' environment;
@@ -16,7 +17,7 @@
  *   for something it does not hold;
  * - `guard`, which runs in every test by itself: the test fails on any
  *   securitypolicyviolation event, on any request to an origin other than the
- *   page's own and, for the two apps, https://{ApiDomain} and the fake
+ *   project's base URL's and, for the two apps, https://{ApiDomain} and the fake
  *   bucket's local origin when the test uses it, and on any uncaught script
  *   error. A request to another origin is also stopped before it
  *   leaves the browser, so nothing reaches the live hosts.
@@ -86,7 +87,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   ],
 
   guard: [
-    async ({ page, app, apiOrigin }, use) => {
+    async ({ page, app, apiOrigin, baseURL }, use) => {
       const problems: string[] = [];
       await page.exposeFunction('__reportCspViolation', (text: string) => {
         problems.push(`Content Security Policy violation: ${text}`);
@@ -102,8 +103,10 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           true,
         );
       });
-      // The site calls no API (section 9.3), so for it a request to the API is another origin's too.
-      const allowed = new Set(app === 'site' ? [originOf(app)] : [originOf(app), apiOrigin]);
+      // The page's own origin is its server's, the project's base URL. The site
+      // calls no API (section 9.3), so for it a request to the API is another origin's too.
+      const own = new URL(baseURL ?? originOf(app)).origin;
+      const allowed = new Set(app === 'site' ? [own] : [own, apiOrigin]);
       // A data: or blob: URL never leaves the browser, so only network URLs count.
       const foreign = (url: URL): boolean => /^(?:https?|wss?):$/.test(url.protocol) && !allowed.has(url.origin);
       page.on('request', (request) => {

@@ -1,4 +1,5 @@
 import type { Business } from '../data/business';
+import { card } from '../data/card';
 import { timeWithSeconds } from './hours';
 
 /**
@@ -15,12 +16,37 @@ import { timeWithSeconds } from './hours';
  * shows, and no geo or image.
  */
 export function autoRepairJsonLd(business: Business, url: string): Record<string, unknown> {
-  const { address, hours } = business;
+  const { hours } = business;
+  return {
+    ...autoRepair(business, business.description, url),
+    openingHoursSpecification: [
+      {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: [...hours.days],
+        opens: timeWithSeconds(hours.opens),
+        closes: timeWithSeconds(hours.closes),
+      },
+    ],
+  };
+}
+
+/**
+ * The AutoRepair object of the one-screen card, which shows no hours and has
+ * its own words: the name, the card's description (src/data/card.ts), the url,
+ * the telephone, the email and the postal address, in that order.
+ */
+export function cardJsonLd(business: Business, url: string): Record<string, unknown> {
+  return autoRepair(business, card.description, url);
+}
+
+/** The AutoRepair object up to its postal address, with the description given. */
+function autoRepair(business: Business, description: string, url: string): Record<string, unknown> {
+  const { address } = business;
   return {
     '@context': 'https://schema.org',
     '@type': 'AutoRepair',
     name: business.name,
-    description: business.description,
+    description,
     url,
     telephone: business.phone.e164,
     email: business.email,
@@ -32,14 +58,6 @@ export function autoRepairJsonLd(business: Business, url: string): Record<string
       postalCode: address.postalCode,
       addressCountry: address.country,
     },
-    openingHoursSpecification: [
-      {
-        '@type': 'OpeningHoursSpecification',
-        dayOfWeek: [...hours.days],
-        opens: timeWithSeconds(hours.opens),
-        closes: timeWithSeconds(hours.closes),
-      },
-    ],
   };
 }
 

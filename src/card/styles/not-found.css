@@ -1,0 +1,29 @@
+/*
+ * The card's 404 page, on top of card.css: under the head with the name, the
+ * notice, "Page not found" and its one sentence, then one black row that
+ * leads to the home page. Every size is a token or a fraction of card.css.
+ */
+.sign-lost {
+  align-content: start;
+}
+
+/* The notice is inset as the head is. */
+.lost {
+  padding-inline-start: max(calc(var(--gutter) + env(safe-area-inset-left, 0px)), calc((100% - var(--measure)) / 2));
+  padding-inline-end: max(calc(var(--gutter) + env(safe-area-inset-right, 0px)), calc((100% - var(--measure)) / 2));
+  padding-block: calc(var(--gutter) * 0.2) calc(var(--gutter) * 0.9);
+}
+
+/* Set as the Call legend is: the Headline size at 600. */
+.lost-title {
+  font-size: var(--call-size);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+
+/* The home row has no tile: the legend, then the arrow at the far end. */
+.row.row-home {
+  grid-template-columns: minmax(0, 1fr) auto;
+}

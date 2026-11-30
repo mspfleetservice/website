@@ -84,7 +84,6 @@ describe('the real files', () => {
     expect(prod.redirectDomains).toEqual([`www.${prod.siteDomain}`]);
     expect(dev.sesTestRecipients).toHaveLength(3);
     expect(prod.sesTestRecipients).toEqual([]);
-    expect([dev.searchIndexing, prod.searchIndexing]).toEqual([false, true]);
     expect([dev.edgeFirewall, prod.edgeFirewall]).toEqual([false, false]);
   });
 
@@ -151,11 +150,11 @@ describe('a copy of an environment file', () => {
     ['a test recipient that is not text', 'msp-dev', (env) => (env['sesTestRecipients'] = [7]), 'sesTestRecipients'],
     ['test recipients that are not a list', 'msp-dev', (env) => (env['sesTestRecipients'] = (env['sesTestRecipients'] as string[])[0]), 'sesTestRecipients'],
     ['a test recipient in msp-prod', 'msp-prod', (env) => (env['sesTestRecipients'] = [String(env['alertEmail'])]), 'sesTestRecipients'],
-    ['search indexing as text', 'msp-prod', (env) => (env['searchIndexing'] = 'true'), 'searchIndexing'],
-    ['no search indexing', 'msp-dev', (env) => delete env['searchIndexing'], 'searchIndexing'],
     ['an edge firewall', 'msp-prod', (env) => (env['edgeFirewall'] = true), 'edgeFirewall'],
     ['no edge firewall field', 'msp-dev', (env) => delete env['edgeFirewall'], 'edgeFirewall'],
     ['another field', 'msp-dev', (env) => (env['region'] = 'us-east-1'), 'region'],
+    // The site's headers, robots meta and robots.txt decide whether it is listed, not a setting.
+    ['the retired search indexing field', 'msp-prod', (env) => (env['searchIndexing'] = true), 'searchIndexing'],
   ];
 
   it.each(cases)('fails for %s, naming the field', (_, name, change, field) => {

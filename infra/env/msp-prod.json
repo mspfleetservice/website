@@ -11,6 +11,5 @@
   "alertEmail": "aws-prod@mspfleetservice.com",
   "mailDomain": "mspfleetservice.com",
   "sesTestRecipients": [],
-  "searchIndexing": true,
   "edgeFirewall": false
 }

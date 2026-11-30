@@ -1,2 +1,9 @@
-User-agent: *
+# The site is not published yet. Googlebot, Bingbot and Applebot obey noindex, so they may fetch every page to read it and leave the site out of their results.
+# Every other crawler is asked to fetch nothing. This is a choice built on what those search engines document.
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Applebot
 Allow: /
+
+User-agent: *
+Disallow: /

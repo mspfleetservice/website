@@ -14,11 +14,19 @@ export interface Photo {
 
 export interface Options {
   /**
-   * Whether the site shows the "Customer login" link, which leads to the
+   * Whether the site is the full site, the home page with its header, menu,
+   * sections and footer and its 404 page, from src/pages/. Off, the site is
+   * the one-screen card, from src/card/pages/: the name, the description and
+   * the Call, directions and email links. astro.config.mjs reads it to pick
+   * the site's source folder.
+   */
+  readonly fullSite: boolean;
+  /**
+   * Whether the full site shows the "Customer login" link, which leads to the
    * customer app's home at https://{PortalDomain}/ of the build's environment.
    */
   readonly customerLogin: boolean;
-  /** The two photo slots. null shows the slot's designed no-photo state. */
+  /** The full site's two photo slots. null shows the slot's designed no-photo state. */
   readonly photos: {
     readonly opening: Photo | null;
     readonly location: Photo | null;
@@ -26,6 +34,7 @@ export interface Options {
 }
 
 export const options: Options = {
+  fullSite: false,
   customerLogin: true,
   photos: {
     opening: null,

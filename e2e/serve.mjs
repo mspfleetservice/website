@@ -20,8 +20,8 @@
  *   that 404 directly, where Amplify first sends a 301 to /no-such-page/;
  * - every answer with that app's custom headers of section 8.4: the security
  *   headers on every path; Strict-Transport-Security with includeSubDomains
- *   for all three apps; X-Robots-Tag on every answer of the two apps, and on
- *   the site's only in an environment that is not indexed; and Cache-Control
+ *   for all three apps; X-Robots-Tag on every answer, noindex on the two
+ *   apps and noindex, nofollow on the site, in both environments; and Cache-Control
  *   on a 200 answer under /_astro/ only, as Amplify applies a Cache-Control
  *   custom header to 200 answers only.
  * The msp-prod rule from www.{SiteDomain} to {SiteDomain} matches a host
@@ -33,17 +33,36 @@
  * apiDomain of its environment in the connect-src of its Content Security
  * Policy, and the site's home page names its siteDomain in its canonical link.
  *
- * It listens on the given port of the loopback addresses only, 127.0.0.1 and
- * ::1, so that http://localhost:<port> reaches it whichever address localhost
- * resolves to first, and nothing outside this computer does.
+ * It listens on the given port of the loopback addresses, 127.0.0.1 and ::1,
+ * so that http://localhost:<port> reaches it whichever address localhost
+ * resolves to first, and nothing outside this computer does. It sets no
+ * cookie.
+ *
+ * It also serves the private preview of the full site, the folder
+ * build/preview/site that `pnpm build:preview` writes, which the browser
+ * tests serve on 4324. To look at the preview from a phone on the same
+ * network, a third argument names this computer's address on its private
+ * network, and the server listens there too:
+ * `node e2e/serve.mjs build/preview/site 4324 192.168.1.20`. Only an IPv4
+ * address of the private ranges of RFC 1918 (10/8, 172.16/12, 192.168/16,
+ * https://www.rfc-editor.org/rfc/rfc1918#section-3) is taken, so the
+ * server is never reachable from outside that network through this argument,
+ * and never on every address at once (0.0.0.0).
  */
 import { createServer } from 'node:http';
+import { BlockList, isIPv4 } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { SITE_ENV_NAMES, readSiteEnv } from '../src/lib/site-env.ts';
 import { readSiteApp } from '../src/lib/site-app.ts';
 
-const HOSTS = ['127.0.0.1', '::1'];
+const LOOPBACK = ['127.0.0.1', '::1'];
+
+/** The private IPv4 ranges of RFC 1918, section 3. */
+const PRIVATE_NETWORKS = new BlockList();
+PRIVATE_NETWORKS.addSubnet('10.0.0.0', 8, 'ipv4');
+PRIVATE_NETWORKS.addSubnet('172.16.0.0', 12, 'ipv4');
+PRIVATE_NETWORKS.addSubnet('192.168.0.0', 16, 'ipv4');
 
 /** The media types of the files a build holds. */
 const TYPES = new Map([
@@ -66,12 +85,16 @@ const TYPES = new Map([
   ['.pdf', 'application/pdf'],
 ]);
 
-const [folderArgument, portArgument] = process.argv.slice(2);
+const [folderArgument, portArgument, networkArgument, ...extra] = process.argv.slice(2);
 const port = Number(portArgument);
-if (!folderArgument || !Number.isInteger(port) || port < 1024 || port > 65535) {
-  console.error('Usage: node e2e/serve.mjs <built app folder> <port from 1024 to 65535>');
+const privateAddress = networkArgument === undefined || (isIPv4(networkArgument) && PRIVATE_NETWORKS.check(networkArgument, 'ipv4'));
+if (!folderArgument || !Number.isInteger(port) || port < 1024 || port > 65535 || !privateAddress || extra.length > 0) {
+  console.error(
+    'Usage: node e2e/serve.mjs <built app folder> <port from 1024 to 65535> [this computer\'s address on its private network, 10.x.x.x, 172.16.x.x to 172.31.x.x or 192.168.x.x]',
+  );
   process.exit(2);
 }
+const HOSTS = networkArgument === undefined ? LOOPBACK : [...LOOPBACK, networkArgument];
 const root = resolve(folderArgument);
 const app = readSiteApp(basename(root));
 
@@ -107,7 +130,7 @@ const everyPath = {
   'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "frame-ancestors 'none'",
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  ...(app === 'site' && env.searchIndexing ? {} : { 'X-Robots-Tag': 'noindex' }),
+  'X-Robots-Tag': app === 'site' ? 'noindex, nofollow' : 'noindex',
 };
 
 /**
@@ -242,3 +265,4 @@ for (const host of HOSTS) {
   listener.listen(port, host);
 }
 console.log(`Serving ${root} (${app}, ${env.environment}) at http://localhost:${port}/`);
+if (networkArgument !== undefined) console.log(`and on the private network at http://${networkArgument}:${port}/`);

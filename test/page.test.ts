@@ -1,27 +1,47 @@
 /**
- * Checks the shipped home page (test/global-setup.ts builds it): its text and
- * nothing else, its landmarks, headings, links and lists, the hours, the whole
- * words and the addresses, the logos, the two switches as this build sets
- * them (the customer login on, the photos off), its scripts, its head and its
- * one inlined stylesheet. Section 9.3 of the site specification lists what is
- * checked, and section 6.9 of the portal specification the login link.
+ * Checks the site's home page in its two designs (test/global-setup.ts builds
+ * both).
+ *
+ * The full site's home page, inject('fullSiteDistDir'), as the fullSite switch
+ * builds it when it is on (test/global-setup.ts says which build that is):
+ * its text and nothing else, its landmarks,
+ * headings, links and lists, the hours, the whole words and the addresses,
+ * the logos, its two switches as this build sets them (the customer login on,
+ * the photos off), its scripts, its head and its one inlined stylesheet.
+ * Section 9.3 of the site specification lists what is checked, and section
+ * 6.9 of the portal specification the login link.
+ *
+ * The card, inject('cardDistDir'), the home page the site's build carries
+ * while the switch is off: its five items and nothing else, nothing about opening
+ * hours, its links, its landmarks, its stylesheet and its head, whose
+ * canonical link and structured data url come from the site set in
+ * astro.config.mjs.
+ *
+ * Last, each design's own words, which src/data/business.ts keeps apart: the
+ * card's (src/data/card.ts) appear in no file of the full site's builds, and the
+ * full site's description, specialty, area, headline and lede in no file of
+ * the card's.
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TEXT_NODE } from 'ultrahtml';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
 import config from '../astro.config.mjs';
 import { business } from '../src/data/business';
+import { card as cardWords } from '../src/data/card';
 import { portalHref } from '../src/lib/links';
 import { readSiteEnv, type SiteEnv } from '../src/lib/site-env';
 import { noJsScript } from '../src/scripts/no-js.mjs';
 import {
   NBSP,
   attribute,
+  type AnyNode,
   classes,
+  decode,
   descendants,
   elements,
   loadPage,
+  squash,
   stylesheet,
   text,
   textContent,
@@ -38,7 +58,7 @@ const one = (selector: string, root?: ElementNode): ElementNode => page.one(sele
 const all = (selector: string, root?: ElementNode): ElementNode[] => page.all(selector, root);
 
 beforeAll(() => {
-  page = loadPage(inject('distDir'), 'index.html');
+  page = loadPage(inject('fullSiteDistDir'), 'index.html');
   env = readSiteEnv(inject('siteEnv'));
   LOGIN = portalHref(env);
 });
@@ -582,9 +602,13 @@ describe('head (section 7.1, 7.2)', () => {
     expect(attribute(links[0]!, 'href')).toBe(new URL('/', config.site).href);
   });
 
-  it('has no Open Graph tags and no robots meta', () => {
+  it('has no Open Graph tags, and one robots meta that asks for noindex and nofollow, right after the title', () => {
     expect(all('meta[property]')).toHaveLength(0);
-    expect(all('meta[name="robots"]')).toHaveLength(0);
+    // The site is not published until the owner says so, in either environment.
+    expect(all('meta[name="robots"]').map((meta) => attribute(meta, 'content'))).toEqual(['noindex, nofollow']);
+    const head = elements(one('head'));
+    const title = head.findIndex((node) => node.name === 'title');
+    expect(attribute(head[title + 1]!, 'name')).toBe('robots');
   });
 
   it('preloads the one Archivo file the stylesheet names', () => {
@@ -600,7 +624,7 @@ describe('head (section 7.1, 7.2)', () => {
   });
 
   it('ships no Hind file', () => {
-    expect(readdirSync(join(inject('distDir'), '_astro')).filter((name) => /hind/i.test(name))).toEqual([]);
+    expect(readdirSync(join(inject('fullSiteDistDir'), '_astro')).filter((name) => /hind/i.test(name))).toEqual([]);
   });
 
   it('prints the AutoRepair JSON-LD of section 7.2, its url the canonical link, the less-than sign escaped', () => {
@@ -872,5 +896,395 @@ describe('stylesheet (section 9.3)', () => {
     expect(legal.get('border-top')).toBe('1pxsolidvar(--rule-dark)');
     expect(legal.has('max-width')).toBe(false);
     expect(declared('.footer-legal p').get('max-width')).toBe('64ch');
+  });
+});
+
+describe('the card, the home page the shipped build carries while fullSite is off', () => {
+  let card: Page;
+  let css = '';
+  const cardOne = (selector: string, root?: ElementNode): ElementNode => card.one(selector, root);
+  const cardAll = (selector: string, root?: ElementNode): ElementNode[] => card.all(selector, root);
+  const isHidden = (node: ElementNode): boolean => classes(node).includes('visually-hidden');
+  /** The text a sighted visitor reads: visually hidden text left out. */
+  const visible = (node: AnyNode): string => text(node, isHidden);
+  const meta = (name: string): string | undefined => attribute(cardOne(`meta[name="${name}"]`), 'content');
+  const jsonLd = (): Record<string, unknown> => JSON.parse(textContent(cardOne('script[type="application/ld+json"]'))) as Record<string, unknown>;
+  /** The card's own line under the name, as it read before the full site. */
+  const DESCRIPTION = 'Repair for shuttle vans and other vehicles.';
+
+  beforeAll(() => {
+    card = loadPage(inject('cardDistDir'), 'index.html');
+    css = stylesheet(card);
+  });
+
+  describe('content (AC1)', () => {
+    it('shows exactly the five items, in order', () => {
+      expect(visible(cardOne('body'))).toBe([business.name, DESCRIPTION, `Call ${PHONE}`, '7837 12th Ave S, Bloomington, MN 55425', EMAIL].join(' '));
+    });
+
+    it("shows the card's own description of src/data/card.ts under the name, not the full site's", () => {
+      expect(textContent(cardOne('header .description'))).toBe(cardWords.description);
+      expect(cardWords.description).toBe(DESCRIPTION);
+      expect(cardWords.description).not.toBe(business.description);
+    });
+
+    it('has one h1, the name, shown once', () => {
+      expect(cardAll('h1').map((heading) => visible(heading))).toEqual([business.name]);
+      expect(visible(cardOne('body')).split(business.name)).toHaveLength(2);
+      expect(cardAll('h2, h3, h4, h5, h6')).toHaveLength(0);
+    });
+
+    it('has no navigation, footer, images, customer login or other additions', () => {
+      for (const selector of ['nav', 'footer', 'aside', 'img', 'picture', 'video', 'iframe', 'form', 'canvas', 'object', 'embed', 'button']) {
+        expect(cardAll(selector), selector).toHaveLength(0);
+      }
+      expect(cardAll('a[download]')).toHaveLength(0);
+      expect(card.html).not.toContain('LLC');
+      expect(card.html).not.toContain(LOGIN_TEXT);
+      expect(card.html).not.toContain(env.portalDomain);
+    });
+
+    it('carries no phone number but the business one', () => {
+      const shown = card.html.match(/\(?\b\d{3}\)?[\s.-]?\d{3}[.-]\d{4}\b/g) ?? [];
+      const e164 = card.html.match(/\+1\d{10}\b/g) ?? [];
+      expect(shown.length).toBeGreaterThan(0);
+      expect(new Set(shown)).toEqual(new Set([business.phone.display]));
+      expect(new Set(e164)).toEqual(new Set([business.phone.e164]));
+    });
+  });
+
+  describe('links (AC3, AC7)', () => {
+    it('has the three contact links in order, inside one address element', () => {
+      expect(cardAll('a').map((link) => attribute(link, 'href'))).toEqual([TEL, MAPS, MAILTO]);
+      expect(cardAll('address')).toHaveLength(1);
+      expect(cardAll('address a')).toHaveLength(3);
+    });
+
+    it('names each link with its visible text contained', () => {
+      const names = cardAll('a').map((link) => text(link));
+      expect(names).toEqual([`Call ${PHONE}`, 'Directions to 7837 12th Ave S, Bloomington, MN 55425', `Email ${EMAIL}`]);
+      cardAll('a').forEach((link, index) => expect(names[index]).toContain(visible(link)));
+    });
+
+    it('lets the email break only after the "@"', () => {
+      const legend = cardOne('a[href^="mailto:"] .legend');
+      expect(cardAll('wbr', legend)).toHaveLength(1);
+      expect(card.html).toContain('service@<wbr>mspfleetservice.com');
+    });
+
+    it('hides every SVG from assistive technology', () => {
+      const svgs = cardAll('svg');
+      expect(svgs.length).toBeGreaterThan(0);
+      for (const svg of svgs) expect(attribute(svg, 'aria-hidden')).toBe('true');
+    });
+  });
+
+  describe('structure', () => {
+    it('is in English with header and main landmarks', () => {
+      expect(attribute(cardOne('html'), 'lang')).toBe('en');
+      expect(cardAll('header')).toHaveLength(1);
+      expect(cardAll('main')).toHaveLength(1);
+      expect(cardAll('header h1')).toHaveLength(1);
+    });
+
+    it('holds the three link rows only in main, in one address element, Call first, the Call row with the tel class', () => {
+      const [address, ...others] = elements(cardOne('main'));
+      expect(address?.name).toBe('address');
+      expect(others).toHaveLength(0);
+      expect(elements(address!).map((row) => [row.name, attribute(row, 'class')])).toEqual([
+        ['a', 'row row-call tel'],
+        ['a', 'row'],
+        ['a', 'row'],
+      ]);
+      expect(cardAll('main .row')).toHaveLength(3);
+    });
+
+    it('runs one module script, the pressed state, with no live region and no network call', () => {
+      const scripts = cardAll('script').filter((script) => attribute(script, 'type') !== 'application/ld+json');
+      expect(scripts.map((script) => attribute(script, 'type'))).toEqual(['module']);
+      const code = textContent(scripts[0]!);
+      expect(code).toContain('touchstart');
+      for (const api of NETWORK_APIS) expect(code, `the script uses ${api}`).not.toMatch(api);
+      expect(card.html).not.toContain('aria-live');
+      expect(connectSrcOf(card.html)).toBe("connect-src 'none'");
+    });
+  });
+
+  describe('no opening hours (AC4)', () => {
+    const hoursWording: RegExp[] = [
+      /\bhours?\b/i,
+      /\bopen(ing)?\b/i,
+      /\b24\b/,
+      /24\s*\/\s*7/,
+      /\b7 days\b/i,
+      /day and night/i,
+      /\bclock\b/i,
+      /\b\d{1,2}:\d{2}\b/,
+      /\b(AM|PM)\b/,
+    ];
+
+    it('says nothing about hours, being open or the time in the visible page, the title or the description', () => {
+      const texts = { page: text(cardOne('body')), title: text(cardOne('title')), description: meta('description') ?? '' };
+      for (const [where, value] of Object.entries(texts)) {
+        for (const pattern of hoursWording) expect(value, `${where} matches ${pattern}`).not.toMatch(pattern);
+      }
+    });
+
+    it('has no opening hours in the JSON-LD', () => {
+      expect(jsonLd()).not.toHaveProperty('openingHoursSpecification');
+      expect(jsonLd()).not.toHaveProperty('openingHours');
+      expect(textContent(cardOne('script[type="application/ld+json"]'))).not.toMatch(/opening|hours|dayOfWeek|opens|closes/i);
+    });
+
+    it('has no time element and no clock or sizer markup', () => {
+      expect(cardAll('time')).toHaveLength(0);
+      expect(cardAll('[datetime]')).toHaveLength(0);
+      expect(card.html).not.toMatch(/clock|sizer|row-hours|data-time-zone|data-locality|data-always-open/i);
+      expect(card.html).not.toMatch(/DateTimeFormat|timeZone|toLocaleTimeString|visibilitychange/);
+    });
+  });
+
+  describe('stylesheet', () => {
+    /** The body of the first @media block with this condition. */
+    const mediaBlock = (condition: string): string => {
+      const start = css.indexOf(`@media ${condition}{`);
+      if (start < 0) throw new Error(`No @media ${condition} block`);
+      let depth = 0;
+      for (let i = css.indexOf('{', start); i < css.length; i++) {
+        if (css[i] === '{') depth++;
+        if (css[i] === '}' && --depth === 0) return css.slice(css.indexOf('{', start) + 1, i);
+      }
+      throw new Error(`Unclosed @media ${condition} block`);
+    };
+
+    it('is one inlined style element and no stylesheet link', () => {
+      expect(cardAll('style')).toHaveLength(1);
+      expect(cardAll('link[rel="stylesheet"]')).toHaveLength(0);
+    });
+
+    it('only shrinks the arrows below 40rem', () => {
+      expect(mediaBlock('(width<40rem)')).toBe(':root{--arrow:calc(var(--module) * .6)}');
+    });
+
+    it('declares the three inks and the three white alphas of DESIGN.md "Three Inks" in one :root rule', () => {
+      /** A color as [red, green, blue, alpha], from any hex form or rgb() the minifier may write. */
+      const rgba = (value: string): number[] => {
+        const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(value)?.[1];
+        if (hex) {
+          const pairs = hex.length <= 4 ? [...hex].map((digit) => digit + digit) : (hex.match(/../g) ?? []);
+          const [red, green, blue, alpha = 'ff'] = pairs.map((pair) => pair.toLowerCase());
+          return [...[red, green, blue].map((pair) => parseInt(pair!, 16)), Math.round((parseInt(alpha, 16) / 255) * 100) / 100];
+        }
+        const rgb = /^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)(?:\s*[/,]\s*(\d*\.?\d+))?\)$/i.exec(value);
+        if (!rgb) throw new Error(`Not a color: ${value}`);
+        return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), Number(rgb[4] ?? 1)];
+      };
+      const inks = cssRules(css).filter((rule) => rule.prelude === ':root' && /(^|;)--red:/.test(rule.body));
+      expect(inks).toHaveLength(1);
+      expect(inks[0]!.media).toEqual([]);
+      const declared = new Map(declarations(inks[0]!.body));
+      const colors = Object.fromEntries(
+        ['--black', '--red', '--white', '--white-secondary', '--white-seam', '--white-outline'].map((name) => [name, rgba(declared.get(name) ?? '')]),
+      );
+      expect(colors).toEqual({
+        '--black': [0x0a, 0x0a, 0x0a, 1],
+        '--red': [0xc8, 0x10, 0x2e, 1],
+        '--white': [0xff, 0xff, 0xff, 1],
+        '--white-secondary': [0xff, 0xff, 0xff, 0.72],
+        '--white-seam': [0xff, 0xff, 0xff, 0.24],
+        '--white-outline': [0xff, 0xff, 0xff, 0.6],
+      });
+    });
+
+    it('has no clock, sizer or hours-row rules, and none of the full site or the 404 page (AC4)', () => {
+      expect(css).not.toMatch(/clock|sizer|row-hours|caption|attr\(/i);
+      expect(css).not.toMatch(/\.site-header|\.band|\.lost|\.row-home|archivo/i);
+    });
+
+    it('uses every custom property it defines (AC4)', () => {
+      const defined = new Set([...css.matchAll(/(?<![\w-])(--[\w-]+):/g)].map((match) => match[1]!));
+      expect(defined.size).toBeGreaterThan(0);
+      expect([...defined].filter((name) => !css.includes(`var(${name}`))).toEqual([]);
+    });
+
+    it('shares the height under the head among the three rows', () => {
+      expect(css).toMatch(/\.contact\{[^}]*grid-template-rows:repeat\(3,1fr\)/);
+      expect(css).not.toMatch(/subgrid|repeat\(4,/);
+    });
+
+    it('draws no seam above the red blade or under it (AC5)', () => {
+      expect(css).toMatch(/\.row\{[^}]*border-block-start:1px solid var\(--white-seam\)/);
+      // The minifier writes transparent as #0000.
+      expect(css).toMatch(/\.row-call,\.row-call\+\.row\{border-block-start-color:(transparent|#0000)\}/);
+      expect(css).toMatch(/\.row-call:before\{[^}]*inset:-1px 0 0/);
+    });
+
+    it('selects text as the inversion on every blade, never in red (AC5, AC9)', () => {
+      const rules = css.match(/[^{}]*::selection\{[^}]*\}/g) ?? [];
+      expect(rules).toHaveLength(1);
+      const [selector, body = ''] = rules[0]!.split('{');
+      expect(selector).toBe('::selection');
+      const declarations = Object.fromEntries(
+        body
+          .replace(/\}$/, '')
+          .split(';')
+          .map((declaration) => declaration.split(':')),
+      ) as Record<string, string>;
+      expect(Object.keys(declarations).sort()).toEqual(['background', 'color']);
+      expect(declarations['color']).toBe('var(--black)');
+      // The minifier writes rgb(255 255 255 / 0.99) as #fffffffc.
+      const [, alphaHex] = declarations['background']!.match(/^#ffffff([0-9a-f]{2})$/i) ?? [];
+      const alpha = parseInt(alphaHex ?? '', 16) / 255;
+      // White just under opaque: WebKit paints an opaque selection ground
+      // translucent, and a ground that already carries alpha as given. At 98%
+      // or more, every channel is at least 250 over the black face and the red blade.
+      expect(alpha).toBeGreaterThanOrEqual(0.98);
+      expect(alpha).toBeLessThan(1);
+    });
+
+    describe('type sizes (AC7, WCAG 1.4.4)', () => {
+      const ROOT_PX = 16;
+      // Rendered sizes in CSS px at 390px and at 1440px wide.
+      const expected: Record<string, [number, number]> = {
+        name: [41.6, 96],
+        description: [17.6, 27.2],
+        legend: [18.56, 40],
+        call: [27.2, 61.92],
+      };
+
+      const token = (name: string): [number, number, number, number] => {
+        const match = css.match(new RegExp(`--${name}-size:clamp\\(([\\d.]+)rem, ([\\d.]+)rem \\+ ([\\d.]+)vw, ([\\d.]+)rem\\)`));
+        if (!match) throw new Error(`--${name}-size is not clamp(rem, rem + vw, rem)`);
+        return [match[1], match[2], match[3], match[4]].map(Number) as [number, number, number, number];
+      };
+      const rendered = (name: string, viewport: number): number => {
+        const [min, rem, vw, max] = token(name);
+        return Math.min(Math.max(min * ROOT_PX, rem * ROOT_PX + (vw * viewport) / 100), max * ROOT_PX);
+      };
+
+      it('sets every font size through one of the four tokens', () => {
+        expect(new Set(css.match(/font-size:[^;}]+/g))).toEqual(new Set(Object.keys(expected).map((name) => `font-size:var(--${name}-size)`)));
+      });
+
+      it.each(Object.keys(expected))('--%s-size grows with zoom and keeps its size at 390px and 1440px', (name) => {
+        const [, rem, vw] = token(name);
+        expect(rem).toBeGreaterThan(0);
+        expect(vw).toBeGreaterThan(0);
+        expect(rendered(name, 390)).toBeCloseTo(expected[name]![0], 2);
+        expect(rendered(name, 1440)).toBeCloseTo(expected[name]![1], 2);
+        // A 1280px window at 200 percent zoom is a 640px viewport at twice the
+        // device pixels: the text must come out physically larger.
+        expect(rendered(name, 640) * 2).toBeGreaterThan(rendered(name, 1280));
+      });
+    });
+  });
+
+  describe('head (AC11)', () => {
+    it('has the charset, viewport, title and description', () => {
+      expect(cardAll('meta[charset]')).toHaveLength(1);
+      expect(meta('viewport')).toBe('width=device-width, initial-scale=1, viewport-fit=cover');
+      expect(text(cardOne('title'))).toBe('MSP Fleet Service | Vehicle repair in Bloomington, MN');
+      expect(meta('description')).toBe('MSP Fleet Service repairs shuttle vans and other vehicles in Bloomington, Minnesota.');
+    });
+
+    it('asks search engines, with one robots meta right after the title, not to list it and not to follow its links', () => {
+      // The site is not published until the owner says so, in either environment.
+      expect(cardAll('meta[name="robots"]').map((node) => attribute(node, 'content'))).toEqual(['noindex, nofollow']);
+      const head = elements(cardOne('head'));
+      const title = head.findIndex((node) => node.name === 'title');
+      expect(attribute(head[title + 1]!, 'name')).toBe('robots');
+    });
+
+    it('has the theme color, the dark color scheme and the SVG favicon', () => {
+      expect(meta('theme-color')).toBe('#0A0A0A');
+      expect(meta('color-scheme')).toBe('dark');
+      expect(cardOne('link[rel="icon"]').attributes).toMatchObject({ href: '/favicon.svg', type: 'image/svg+xml' });
+    });
+
+    it('has one canonical link, the page on the site set in astro.config.mjs', () => {
+      const links = cardAll('link[rel="canonical"]');
+      expect(links.map((link) => attribute(link, 'href'))).toEqual([`https://${env.siteDomain}/`]);
+      expect(attribute(links[0]!, 'href')).toBe(new URL('/', config.site).href);
+    });
+
+    it('has no Open Graph tags', () => {
+      expect(cardAll('meta[property]')).toHaveLength(0);
+    });
+
+    it('prints the AutoRepair JSON-LD without hours, its url the canonical link, the less-than sign escaped', () => {
+      const scripts = cardAll('script[type="application/ld+json"]');
+      expect(scripts).toHaveLength(1);
+      expect(textContent(scripts[0]!)).not.toContain('<');
+      expect(jsonLd()).toEqual({
+        '@context': 'https://schema.org',
+        '@type': 'AutoRepair',
+        name: 'MSP Fleet Service',
+        description: 'Repair for shuttle vans and other vehicles.',
+        url: `https://${env.siteDomain}/`,
+        telephone: '+16513840011',
+        email: 'service@mspfleetservice.com',
+        address: {
+          '@type': 'PostalAddress',
+          streetAddress: '7837 12th Ave S',
+          addressLocality: 'Bloomington',
+          addressRegion: 'MN',
+          postalCode: '55425',
+          addressCountry: 'US',
+        },
+      });
+      expect(jsonLd()['url']).toBe(attribute(cardOne('link[rel="canonical"]'), 'href'));
+    });
+
+    it('preloads the two Hind files the stylesheet uses, which are the only files in _astro/', () => {
+      const preloads = cardAll('link[rel="preload"]');
+      expect(preloads).toHaveLength(2);
+      for (const link of preloads) {
+        expect(link.attributes).toMatchObject({ as: 'font', type: 'font/woff2' });
+        expect('crossorigin' in link.attributes).toBe(true);
+        expect(css).toContain(`url(${attribute(link, 'href')})`);
+      }
+      const hrefs = preloads.map((link) => attribute(link, 'href'));
+      expect(hrefs.map((href) => href?.replace(/\.[\w-]+\.woff2$/, '.woff2'))).toEqual([
+        '/_astro/hind-latin-500-normal.woff2',
+        '/_astro/hind-latin-600-normal.woff2',
+      ]);
+      expect(readdirSync(join(inject('cardDistDir'), '_astro')).map((name) => `/_astro/${name}`).sort()).toEqual([...hrefs].sort());
+    });
+
+    it('requests nothing from another origin', () => {
+      // The canonical link names the page; the browser does not fetch it.
+      const fetched = cardAll('link[href]').filter((node) => attribute(node, 'rel') !== 'canonical');
+      const sources = [...cardAll('[src]').map((node) => attribute(node, 'src')), ...fetched.map((node) => attribute(node, 'href'))];
+      expect(sources.length).toBeGreaterThan(0);
+      for (const source of sources) expect(source).toMatch(/^\/(?!\/)/);
+    });
+  });
+});
+
+describe("each design's own words: the card's never in the full site's build, the full site's never in the card's", () => {
+  /** Every text file of a build, its entities decoded and its white space, no-break spaces included, collapsed. */
+  const textFiles = (dir: string, under = dir): [string, string][] =>
+    readdirSync(under, { withFileTypes: true }).flatMap((entry): [string, string][] => {
+      const path = join(under, entry.name);
+      if (entry.isDirectory()) return textFiles(dir, path);
+      return /\.(html|txt|svg)$/.test(entry.name) ? [[path.slice(dir.length + 1), squash(decode(readFileSync(path, 'utf8')))]] : [];
+    });
+  const offenders = (dir: string, words: readonly string[]): string[] =>
+    textFiles(dir).flatMap(([file, content]) => words.filter((phrase) => content.includes(squash(phrase))).map((phrase) => `${file}: ${phrase}`));
+
+  it("keeps the card's description and what it says the shop repairs out of the full site and the options build", () => {
+    const words = [cardWords.description, cardWords.serves];
+    for (const dir of [inject('fullSiteDistDir'), inject('optionsDistDir')]) {
+      expect(textFiles(dir).map(([file]) => file)).toEqual(expect.arrayContaining(['index.html', '404.html']));
+      expect(offenders(dir, words), dir).toEqual([]);
+    }
+    expect(offenders(inject('cardDistDir'), words)).toEqual([`index.html: ${cardWords.description}`, `index.html: ${cardWords.serves}`]);
+  });
+
+  it("keeps the full site's description, specialty, area, headline and lede out of the card's pages", () => {
+    const fullSite = [business.description, business.specialty, business.area, business.headline, business.lede];
+    expect(textFiles(inject('cardDistDir')).map(([file]) => file)).toEqual(expect.arrayContaining(['index.html', '404.html']));
+    expect(offenders(inject('cardDistDir'), fullSite)).toEqual([]);
+    expect(offenders(inject('fullSiteDistDir'), fullSite).length).toBeGreaterThan(0);
   });
 });

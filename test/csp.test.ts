@@ -2,11 +2,14 @@
  * The Content Security Policy of section 6.1 of the portal specification, on
  * every page of the three builds, the site, the customer app and the admin
  * app (test/global-setup.ts builds them, or names the deployed builds with
- * TEST_DIST_DIR), for the environment they were built for. Each page has one
+ * TEST_DIST_DIR), and of the site's other design, the one the fullSite
+ * switch does not pick (the full site's build while it is off, the card's
+ * while it is on), for the environment they were built for. Each page has one
  * policy meta in its head, with the directives of astro.config.mjs:
  * base-uri 'none' everywhere, and connect-src 'none' on the site and exactly
  * the environment's API on the apps. Only the no-js script and the JSON-LD
- * block precede the meta, and nothing before it loads from another origin.
+ * block precede the meta (the card runs no no-js script), and nothing before
+ * it loads from another origin.
  * Every script the browser runs and every inlined stylesheet has its SHA-256
  * in the policy, and no page loads anything from another origin.
  */
@@ -14,6 +17,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { options } from '../src/data/options';
 import { SITE_APPS, type SiteApp } from '../src/lib/site-app';
 import { readSiteEnv, type SiteEnv } from '../src/lib/site-env';
 import { noJsScript } from '../src/scripts/no-js.mjs';
@@ -78,7 +82,7 @@ function fetchedBy(node: ElementNode): string[] {
 interface Checked {
   /** The build the page is in. */
   app: SiteApp;
-  /** The page's path, its build's folder first, such as portal/404.html. */
+  /** The page's path, its build's folder first, such as portal/404.html, full-site/index.html or card/index.html. */
   file: string;
   page: Page;
   meta: ElementNode;
@@ -93,10 +97,12 @@ let pages: Checked[] = [];
 beforeAll(() => {
   env = readSiteEnv(inject('siteEnv'));
   const dirs = inject('appDistDirs');
-  pages = SITE_APPS.flatMap((app) =>
-    htmlFiles(dirs[app]).map((name) => {
-      const file = `${app}/${name}`;
-      const page = loadPage(dirs[app], name);
+  const other: [SiteApp, string, string] = options.fullSite ? ['site', OTHER, inject('cardDistDir')] : ['site', OTHER, inject('fullSiteDistDir')];
+  const builds: [SiteApp, string, string][] = [...SITE_APPS.map((app): [SiteApp, string, string] => [app, app, dirs[app]]), other];
+  pages = builds.flatMap(([app, folder, dir]) =>
+    htmlFiles(dir).map((name) => {
+      const file = `${folder}/${name}`;
+      const page = loadPage(dir, name);
       const metas = page.all('meta').filter(isPolicyMeta);
       expect(metas, `${file} has one policy meta`).toHaveLength(1);
       const meta = metas[0]!;
@@ -105,13 +111,19 @@ beforeAll(() => {
   );
 });
 
-/** The site's home page. */
-const home = (): Checked => pages.find(({ file }) => file === 'site/index.html')!;
+/** The folder name of the site's other design, the one the fullSite switch does not pick. */
+const OTHER = options.fullSite ? 'card' : 'full-site';
+
+/** The site's home pages, in the design the switch picks and in the other. */
+const homes = (): Checked[] => ['site/index.html', `${OTHER}/index.html`].map((name) => pages.find(({ file }) => file === name)!);
+
+/** A page of the card: the site's own while the fullSite switch is off, otherwise the card build's. */
+const isCard = ({ file }: Checked): boolean => file.startsWith(options.fullSite ? 'card/' : 'site/');
 
 describe('the built pages', () => {
-  it("include each build's root page and its 404 page", () => {
+  it("include each build's root page and its 404 page, the site's other design's too", () => {
     expect(pages.map(({ file }) => file)).toEqual(
-      expect.arrayContaining(SITE_APPS.flatMap((app) => [`${app}/404.html`, `${app}/index.html`])),
+      expect.arrayContaining([...SITE_APPS, OTHER].flatMap((folder) => [`${folder}/404.html`, `${folder}/index.html`])),
     );
     expect(new Set(pages.map(({ app }) => app))).toEqual(new Set(SITE_APPS));
   });
@@ -163,7 +175,7 @@ describe('the policy meta (section 6.1)', () => {
 describe('what precedes the meta (section 6.1)', () => {
   const before = ({ order, meta }: Checked): ElementNode[] => order.slice(0, order.indexOf(meta));
 
-  it('is, of scripts, only the no-js script and the JSON-LD block', () => {
+  it("is, of scripts, only the no-js script and the JSON-LD block, and on the card's pages no no-js script", () => {
     for (const checked of pages) {
       const scripts = before(checked).filter((node) => node.name === 'script');
       const kinds = scripts.map((script) => {
@@ -173,13 +185,13 @@ describe('what precedes the meta (section 6.1)', () => {
         expect(textContent(script), checked.file).toBe(noJsScript);
         return 'no-js';
       });
-      expect(kinds.filter((kind) => kind === 'no-js'), checked.file).toEqual(['no-js']);
+      expect(kinds.filter((kind) => kind === 'no-js'), checked.file).toEqual(isCard(checked) ? [] : ['no-js']);
       expect(kinds.filter((kind) => kind === 'json-ld').length, checked.file).toBeLessThanOrEqual(1);
     }
   });
 
-  it("puts the JSON-LD block of the site's home page before the meta; no app page has one", () => {
-    expect(before(home()).filter((node) => attribute(node, 'type') === 'application/ld+json')).toHaveLength(1);
+  it("puts the JSON-LD block of the site's home pages before the meta; no app page has one", () => {
+    for (const home of homes()) expect(before(home).filter((node) => attribute(node, 'type') === 'application/ld+json'), home.file).toHaveLength(1);
     for (const { app, file, page } of pages) {
       if (app !== 'site') expect(page.all('script[type="application/ld+json"]'), file).toHaveLength(0);
     }
@@ -190,9 +202,9 @@ describe('what precedes the meta (section 6.1)', () => {
       const urls = before(checked).flatMap(fetchedBy);
       for (const url of urls) expect(url, checked.file).toMatch(SAME_ORIGIN);
     }
-    for (const app of SITE_APPS) {
-      const root = pages.find(({ file }) => file === `${app}/index.html`)!;
-      expect(before(root).flatMap(fetchedBy).length, app).toBeGreaterThanOrEqual(2);
+    for (const folder of [...SITE_APPS, OTHER]) {
+      const root = pages.find(({ file }) => file === `${folder}/index.html`)!;
+      expect(before(root).flatMap(fetchedBy).length, folder).toBeGreaterThanOrEqual(2);
     }
   });
 });

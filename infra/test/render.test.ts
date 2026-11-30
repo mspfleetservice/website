@@ -258,22 +258,20 @@ describe.each(SITE_ENV_NAMES)('the render of %s', (envName) => {
 });
 
 describe('the environment differences', () => {
-  it('gives msp-dev one SES identity per test recipient and the noindex header', () => {
+  it('gives msp-dev one SES identity per test recipient', () => {
     const { env, templates } = rendered['msp-dev'];
     const identities = resourcesOfType(templates.identity.doc, 'AWS::SES::EmailIdentity')
       .filter(([id]) => id.startsWith('TestRecipient'))
       .map(([, res]) => res.Properties.EmailIdentity);
     expect(identities).toHaveLength(3);
     expect(identities).toEqual(env.sesTestRecipients);
-    expect(resource(templates.app.doc, 'AmplifyApp').Properties.CustomHeaders).toContain('X-Robots-Tag');
   });
 
-  it('gives msp-prod neither, and the www redirect as its first rule', () => {
+  it('gives msp-prod no test identity, and the www redirect as its first rule', () => {
     const { templates } = rendered['msp-prod'];
     const identities = resourcesOfType(templates.identity.doc, 'AWS::SES::EmailIdentity').map(([id]) => id);
     expect(identities).toEqual(['MailDomainIdentity']);
     const app = resource(templates.app.doc, 'AmplifyApp').Properties;
-    expect(app.CustomHeaders).not.toContain('X-Robots-Tag');
     expect(app.CustomRules[0]).toEqual({
       Source: 'https://www.mspfleetservice.com',
       Target: 'https://mspfleetservice.com',
@@ -522,7 +520,7 @@ describe('render output', () => {
   });
 
   it('builds the custom headers of section 8.4 as Amplify custom-header YAML', () => {
-    const headers = (noindex: boolean) =>
+    const headers = (robots: string) =>
       [
         'customHeaders:',
         "  - pattern: '**'",
@@ -537,7 +535,8 @@ describe('render output', () => {
         `        value: "frame-ancestors 'none'"`,
         '      - key: Referrer-Policy',
         '        value: strict-origin-when-cross-origin',
-        ...(noindex ? ['      - key: X-Robots-Tag', '        value: noindex'] : []),
+        '      - key: X-Robots-Tag',
+        `        value: ${robots}`,
         "  - pattern: '_astro/**'",
         '    headers:',
         '      - key: Cache-Control',
@@ -547,10 +546,11 @@ describe('render output', () => {
     for (const envName of SITE_ENV_NAMES) {
       const env = readSiteEnv(envName);
       const values = tokenValues(env, shared);
-      // The site is noindex only where search indexing is off; the two apps always (D32, D36).
-      expect(values.AMPLIFY_HEADERS, envName).toBe(headers(!env.searchIndexing));
-      expect(values.PORTAL_HEADERS, envName).toBe(headers(true));
-      expect(values.ADMIN_HEADERS, envName).toBe(headers(true));
+      // The site asks for noindex and nofollow in both environments until the
+      // owner publishes it; the two apps send noindex alone (D32, D36).
+      expect(values.AMPLIFY_HEADERS, envName).toBe(headers('noindex, nofollow'));
+      expect(values.PORTAL_HEADERS, envName).toBe(headers('noindex'));
+      expect(values.ADMIN_HEADERS, envName).toBe(headers('noindex'));
     }
   });
 });

@@ -1,10 +1,11 @@
 ---
 /**
- * The page any missing address answers with. Astro writes it to 404.html,
- * which GitHub Pages serves with status 404
- * (https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-custom-404-page-for-your-github-pages-site).
- * It has no description, canonical link or structured data, and its menu
- * links lead to the sections of the home page.
+ * The full site's 404 page, which any missing address of the site answers
+ * with while the fullSite switch of src/data/options.ts is on. Astro writes
+ * it to 404.html, and Amplify serves it with status 404 for any path that
+ * has no file (section 8.4 of the portal specification). It has no
+ * description, canonical link or structured data, and its menu links lead to
+ * the sections of the home page.
  */
 import { business } from '../data/business';
 import Page from '../layouts/Page.astro';

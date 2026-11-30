@@ -1,0 +1,13 @@
+---
+/**
+ * The card's one script, the pressed state of its link rows, which both of
+ * its pages write. One component holds it, so the build makes one script of
+ * it for both pages: Astro inlines a small processed script
+ * (https://docs.astro.build/en/guides/client-side-scripts/#script-processing),
+ * and the installed Astro inlines only a script chunk that imports no other
+ * chunk.
+ */
+---
+<script>
+  import '../../scripts/entry/pressed';
+</script>

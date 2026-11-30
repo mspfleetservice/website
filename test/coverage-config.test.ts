@@ -147,10 +147,13 @@ describe('the API config', () => {
 
 describe('the Playwright config', () => {
   const savedCi = process.env.CI;
+  /** Each server of the browser tests: the app it serves, its folder of specs and its port. */
   const servers = [
-    { app: 'site', port: 4321 },
-    { app: 'portal', port: 4322 },
-    { app: 'admin', port: 4323 },
+    { server: 'site', app: 'site', port: 4321 },
+    { server: 'portal', app: 'portal', port: 4322 },
+    { server: 'admin', app: 'admin', port: 4323 },
+    // The full site's private preview, which `pnpm build:preview` builds first, whatever the fullSite switch says.
+    { server: 'full-site', app: 'site', port: 4324 },
   ] as const;
 
   afterEach(() => {
@@ -165,13 +168,18 @@ describe('the Playwright config', () => {
     return module.default;
   }
 
-  /** The web servers the config starts, one for each app, from `build`. */
+  /** The web servers the config starts: one for each app, from `build`, and the full site's preview, built first. */
   function serversFrom(build: string): unknown[] {
-    return servers.map(({ app, port }) => ({
-      command: `node e2e/serve.mjs ${build}/${app} ${port}`,
-      url: `http://localhost:${port}`,
-      reuseExistingServer: false,
-    }));
+    return servers.map(({ server, app, port }) =>
+      server === 'full-site'
+        ? {
+            command: `pnpm build:preview && node e2e/serve.mjs build/preview/site ${port}`,
+            url: `http://localhost:${port}`,
+            reuseExistingServer: false,
+            timeout: 240_000,
+          }
+        : { command: `node e2e/serve.mjs ${build}/${app} ${port}`, url: `http://localhost:${port}`, reuseExistingServer: false },
+    );
   }
 
   it('serves dist/<app> locally, each app on its own port, with test.only allowed', async () => {
@@ -203,14 +211,14 @@ describe('the Playwright config', () => {
       app: (project.use as { app?: unknown } | undefined)?.app,
     }));
     expect(projects).toEqual(
-      servers.flatMap(({ app, port }) =>
+      servers.flatMap(({ server, app, port }) =>
         (['chromium', 'webkit'] as const).flatMap((engine) =>
           [
             { name: 'phone', viewport: { width: 390, height: 844 } },
             { name: 'desktop', viewport: { width: 1280, height: 800 } },
           ].map(({ name, viewport }) => ({
-            name: `${app}-${engine}-${name}`,
-            testDir: `e2e/${app}`,
+            name: `${server}-${engine}-${name}`,
+            testDir: `e2e/${server}`,
             engine,
             viewport,
             baseURL: `http://localhost:${port}`,

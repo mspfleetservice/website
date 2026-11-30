@@ -1,0 +1,50 @@
+---
+/**
+ * The card's 404 page, which any missing address of the site answers with
+ * while the fullSite switch of src/data/options.ts is off. Astro writes it to
+ * 404.html, and Amplify serves it with status 404 for any path that has no
+ * file (section 8.4 of the portal specification). It is in the card's look:
+ * the name in the head, the heading "Page not found" and one sentence, and
+ * one link row to the home page. Like the home page it carries the robots
+ * meta; it has no description, canonical link or structured data.
+ */
+import '../styles/card.css';
+import '../styles/not-found.css';
+import hind500 from '@fontsource/hind/files/hind-latin-500-normal.woff2?url';
+import hind600 from '@fontsource/hind/files/hind-latin-600-normal.woff2?url';
+import PressedScript from '../components/PressedScript.astro';
+import { business } from '../../data/business';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{`Page not found | ${business.name}`}</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0A0A0A" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href={hind500} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={hind600} as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <header class="head">
+      <p class="name">{business.name}</p>
+    </header>
+    <main class="sign sign-lost">
+      <div class="lost">
+        <h1 class="lost-title">Page not found</h1>
+        <p class="description">There is no page at this address.</p>
+      </div>
+      <a class="row row-home" href="/">
+        <span class="legend">Go to the home page</span>
+        <svg class="arrow" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="square" aria-hidden="true">
+          <path d="M7.5 24H38M24 8l16 16-16 16" />
+        </svg>
+      </a>
+    </main>
+    <PressedScript />
+  </body>
+</html>

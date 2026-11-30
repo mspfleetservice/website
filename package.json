@@ -11,6 +11,7 @@
     "build:site": "SITE_APP=site ASTRO_TELEMETRY_DISABLED=1 astro build",
     "build:portal": "SITE_APP=portal ASTRO_TELEMETRY_DISABLED=1 astro build",
     "build:admin": "SITE_APP=admin ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "build:preview": "SITE_APP=site ASTRO_TELEMETRY_DISABLED=1 astro build --config test/astro.full-site.config.mjs --outDir build/preview/site && html-validate \"build/preview/site/**/*.html\"",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "check": "ASTRO_TELEMETRY_DISABLED=1 astro check && tsc -p api --noEmit",
     "test": "ASTRO_TELEMETRY_DISABLED=1 vitest run",
@@ -23,6 +24,7 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "5.3.0",
+    "@fontsource/hind": "5.3.0",
     "astro": "7.4.13"
   },
   "devDependencies": {

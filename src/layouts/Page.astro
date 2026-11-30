@@ -9,6 +9,14 @@
  * from src/scripts/no-js.mjs, which astro.config.mjs also hashes into the
  * Content Security Policy. The font preload names the same file as the
  * stylesheet's @font-face, so both share one hashed URL.
+ *
+ * The site is not published until the owner says so, so every page asks
+ * search engines not to list it and not to follow its links, with the robots
+ * meta of Google's specification
+ * (https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag),
+ * beside the same X-Robots-Tag on every answer of the site (section 8.4).
+ * public/robots.txt lets the search engines that obey noindex fetch the pages,
+ * so they can read it.
  */
 import '../styles/site.css';
 import archivo from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
@@ -34,6 +42,7 @@ const { title, description, canonical, jsonLd, linkBase } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{title}</title>
+    <meta name="robots" content="noindex, nofollow" />
     {description && <meta name="description" content={description} />}
     {canonical && <link rel="canonical" href={canonical} />}
     <meta name="theme-color" content="#000000" />

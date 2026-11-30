@@ -11,4 +11,4 @@
 # It resolves the whole tree again for Python 3.12 and later on every
 # platform, from wheels only, from files published at least 7 days before,
 # and writes each pinned version with the hashes of all its files.
-cfn-lint==1.60.1
+cfn-lint==1.61.0

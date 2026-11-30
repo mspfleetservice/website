@@ -5,15 +5,27 @@
  * show even there: a dropped mask of the upload address, a widened
  * permission, an unpinned action, another environment's zip or template.
  *
- * The test reads the workflow and changes nothing. TEST_WORKFLOW_FILE, a path
- * relative to the repository root or an absolute one, points it at another
- * copy of the file, so a deliberately broken copy can be shown to fail.
+ * The packages the build job installs are locked by hash: the pnpm package
+ * by the packageManager field of package.json, which Corepack checks (the
+ * native pnpm binary that package downloads on first use is checked against
+ * the npm registry's signature instead), and the template linter with every
+ * package it needs by .github/cfn-lint, which pip checks in hash-checking
+ * mode.
+ *
+ * The test reads the workflow and those files and changes nothing.
+ * TEST_WORKFLOW_FILE, a path relative to the repository root or an absolute
+ * one, points it at another copy of the workflow, and TEST_LINTER_DIR at
+ * another folder with copies of the linter's requirements.in and
+ * requirements.txt, so a deliberately broken copy can be shown to fail.
  */
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isScalar, parseDocument } from 'yaml';
+import { isAlias, isScalar, parseAllDocuments, parseDocument } from 'yaml';
 import { describe, expect, it } from 'vitest';
+import { checkHosts } from '../src/lib/deploy-check';
+import { SITE_ENV_NAMES, readSiteEnv } from '../src/lib/site-env';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const file = resolve(root, process.env.TEST_WORKFLOW_FILE ?? '.github/workflows/deploy.yml');
@@ -70,6 +82,9 @@ const apps = [
 /** The six zips: one for each app and environment. */
 const zips = ['msp-dev', 'msp-prod'].flatMap((environment) => ['site', 'portal', 'admin'].map((app) => `build/${app}-${environment}.zip`));
 
+/** The two hosts files that the last step of each deploy job reads: one for each environment. */
+const hostsFiles = ['build/hosts-msp-dev.txt', 'build/hosts-msp-prod.txt'];
+
 /** The variables of the GitHub environments (section 8.5); the repository holds no secrets. */
 const environmentVariables = ['AWS_ACCOUNT_ID', 'AWS_ARTIFACTS_BUCKET', 'AWS_CFN_ROLE_ARN', 'AWS_DEPLOY_ROLE_ARN'];
 
@@ -94,6 +109,65 @@ const awsCommand = /(?:^|[\s;&|(])aws\s/;
 
 /** A command that checks out code or installs or runs a package. */
 const installer = /(?:^|[\s;&|(])(?:pnpm|npm|npx|yarn|corepack|node|pip3?|pipx|python3?|apt-get|apt|brew|git)\s/m;
+
+/**
+ * A line that installs a Python package, or runs one through a package runner: pip of any version, pipx, uv, uvx,
+ * easy_install, pipenv, poetry, pdm, conda or mamba, by name or by path, or pip, pipx or uv as python -m.
+ */
+const pythonInstaller =
+  /(?:^|[\s;&|(/])(?:pip(?:\d+(?:\.\d+)?)?|pipx|uvx?|easy_install|pipenv|poetry|pdm|conda|mamba)"?(?:\s|$)|\s-m\s*(?:pip|pipx|uv)(?:\s|$)/;
+
+/** The one form a Python install takes: pip of a job's own virtual environment, in hash-checking mode, wheels only, from one requirements file. */
+const hashCheckedInstall = /^"\$RUNNER_TEMP\/[\w-]+\/bin\/python" -m pip install --require-hashes --only-binary :all: -r (\S+)$/;
+
+/** The requirements file of the template linter and its input, which names the linter's version. */
+const linterRequirements = '.github/cfn-lint/requirements.txt';
+const linterInput = '.github/cfn-lint/requirements.in';
+
+/** The command, in the input's comments, that writes the requirements file from the input. */
+const compileCommand = `uv pip compile --universal --python-version 3.12 --only-binary :all: --generate-hashes --exclude-newer P7D --output-file ${linterRequirements} ${linterInput}`;
+
+/** A requirements entry pinned by == to one version, with an optional environment marker and at least one SHA-256 hash. */
+const pinnedEntry = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?==[A-Za-z0-9.+!_-]+(?: ; [^#]+?)?(?: --hash=sha256:[0-9a-f]{64})+$/;
+
+/** The entries of a requirements file: continued lines joined, comments and blank lines dropped. */
+function requirementEntries(text: string): string[] {
+  return text
+    .replace(/\\\n/g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/(?:^|\s)#.*$/, '').replace(/\s+/g, ' ').trim())
+    .filter((line) => line !== '');
+}
+
+/** The comment lines of a file, without their # and the spaces after it. */
+function comments(text: string): string[] {
+  return text
+    .split('\n')
+    .filter((line) => line.startsWith('#'))
+    .map((line) => line.replace(/^#\s*/, ''));
+}
+
+const read = (path: string): string => readFileSync(resolve(root, path), 'utf8');
+const manifest = JSON.parse(read('package.json')) as { packageManager?: string };
+
+interface Lockfile {
+  importers?: Record<string, { packageManagerDependencies?: Record<string, { version?: string }> }>;
+  packages?: Record<string, { resolution?: { integrity?: string } }>;
+}
+
+/** The documents of pnpm-lock.yaml: pnpm records the package manager it pins, with its integrity, in a document of its own. */
+const lockfiles = parseAllDocuments(read('pnpm-lock.yaml')).map((lockfile) => lockfile.toJS() as Lockfile);
+
+/** The pnpm that the lockfile pins, by version and by the integrity of its package. */
+const lockedPnpm = lockfiles.flatMap((lockfile) => {
+  const version = lockfile.importers?.['.']?.packageManagerDependencies?.['pnpm']?.version;
+  return version === undefined ? [] : [{ version, integrity: lockfile.packages?.[`pnpm@${version}`]?.resolution?.integrity ?? '' }];
+});
+
+/** The folder the linter's two files are read from: TEST_LINTER_DIR, so that broken copies can be shown to fail, or their own. */
+const linterDir = process.env.TEST_LINTER_DIR ?? '.github/cfn-lint';
+const requirementsText = read(join(linterDir, basename(linterRequirements)));
+const inputText = read(join(linterDir, basename(linterInput)));
 
 /** A step without its name and with its action's version left out, for comparing a job's steps in order. */
 function shape(step: Step): Record<string, unknown> {
@@ -233,8 +307,14 @@ describe('the build job', () => {
       { run: 'pnpm install --frozen-lockfile' },
       { run: 'pnpm check' },
       { run: 'pnpm render' },
-      { env: { SITE_ENV: 'msp-dev' }, run: 'pnpm build\npnpm validate\nmkdir -p build/site && mv dist build/site/msp-dev\n' },
-      { env: { SITE_ENV: 'msp-prod' }, run: 'pnpm build\npnpm validate\nmkdir -p build/site && mv dist build/site/msp-prod\n' },
+      {
+        env: { SITE_ENV: 'msp-dev', SITE_COMMIT: '${{ github.sha }}' },
+        run: 'pnpm build\npnpm validate\nmkdir -p build/site && mv dist build/site/msp-dev\nnode scripts/deploy-hosts.ts > build/hosts-msp-dev.txt\n',
+      },
+      {
+        env: { SITE_ENV: 'msp-prod', SITE_COMMIT: '${{ github.sha }}' },
+        run: 'pnpm build\npnpm validate\nmkdir -p build/site && mv dist build/site/msp-prod\nnode scripts/deploy-hosts.ts > build/hosts-msp-prod.txt\n',
+      },
       { run: 'pnpm --filter api build' },
       {
         env: { TEST_DIST_DIR: 'build/site/msp-prod', SITE_ENV: 'msp-prod', TEST_INFRA_DIR: 'infra/build' },
@@ -258,7 +338,7 @@ describe('the build job', () => {
         uses: 'actions/upload-artifact',
         with: {
           name: 'release',
-          path: 'build/*-msp-dev.zip\nbuild/*-msp-prod.zip\nbuild/SHA256SUMS\napi/dist/\ninfra/build/\n',
+          path: 'build/*-msp-dev.zip\nbuild/*-msp-prod.zip\nbuild/hosts-msp-dev.txt\nbuild/hosts-msp-prod.txt\nbuild/SHA256SUMS\napi/dist/\ninfra/build/\n',
           'retention-days': 30,
           'if-no-files-found': 'error',
         },
@@ -267,10 +347,27 @@ describe('the build job', () => {
     ]);
   });
 
-  it('lints the rendered templates of both environments with cfn-lint 1.60.1', () => {
+  it('sets up pnpm through Corepack from packageManager, which names pnpm by version and by the SHA-512 hash Corepack checks', () => {
+    expect(lines(build.steps[2]?.run)).toEqual(['corepack enable pnpm', 'pnpm --version']);
+    expect(manifest.packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/);
+  });
+
+  it('names in packageManager the pnpm version that pnpm-lock.yaml pins, with the SHA-512 hash of its package that the lockfile records', () => {
+    expect(lockedPnpm).toHaveLength(1);
+    const [{ version, integrity }] = lockedPnpm as [{ version: string; integrity: string }];
+    expect(integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
+    const hex = Buffer.from(integrity.slice('sha512-'.length), 'base64').toString('hex');
+    expect(manifest.packageManager).toBe(`pnpm@${version}+sha512.${hex}`);
+  });
+
+  it('lints the rendered templates of both environments with cfn-lint, installed in a fresh virtual environment in hash-checking mode', () => {
     const lint = build.steps.filter((step) => (step.run ?? '').includes('cfn-lint'));
     expect(lint.map((step) => lines(step.run))).toEqual([
-      ['pipx run --spec cfn-lint==1.60.1 cfn-lint infra/build/msp-dev/*.yaml infra/build/msp-prod/*.yaml'],
+      [
+        'python3 -m venv "$RUNNER_TEMP/cfn-lint"',
+        `"$RUNNER_TEMP/cfn-lint/bin/python" -m pip install --require-hashes --only-binary :all: -r ${linterRequirements}`,
+        '"$RUNNER_TEMP/cfn-lint/bin/cfn-lint" infra/build/msp-dev/*.yaml infra/build/msp-prod/*.yaml',
+      ],
     ]);
   });
 
@@ -285,20 +382,28 @@ describe('the build job', () => {
     ]);
   });
 
-  it('writes the checksum list over the six zips, named one by one, the API bundles and the templates', () => {
+  it('gives the build of each environment the commit of the run and writes its hosts file from the environment file', () => {
+    const builds = build.steps.filter((step) => /^pnpm build$/m.test(step.run ?? ''));
+    expect(builds.map((step) => step.env)).toEqual(
+      SITE_ENV_NAMES.map((name) => ({ SITE_ENV: name, SITE_COMMIT: '${{ github.sha }}' })),
+    );
+    expect(builds.map((step) => lines(step.run).at(-1))).toEqual(hostsFiles.map((path) => `node scripts/deploy-hosts.ts > ${path}`));
+  });
+
+  it('writes the checksum list over the six zips and the two hosts files, named one by one, the API bundles and the templates', () => {
     const sums = build.steps.find((step) => /> build\/SHA256SUMS$/m.test(step.run ?? ''));
     const script = lines(sums?.run);
     const sha256sum = script.filter((line) => line.startsWith('sha256sum '));
     expect(sha256sum).toHaveLength(1);
     const listed = sha256sum[0]?.split(' ').slice(1) ?? [];
-    expect([...listed].sort()).toEqual([...zips].sort());
+    expect([...listed].sort()).toEqual([...zips, ...hostsFiles].sort());
     expect(script).toContain('find api/dist infra/build -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum');
     expect(script[0]).toBe('{');
     expect(script).toContain('} > build/SHA256SUMS');
     // The whole script, so that no line can drop a listed file after the list is written.
     expect(script).toEqual([
       '{',
-      `sha256sum ${zips.join(' ')}`,
+      `sha256sum ${[...zips, ...hostsFiles].join(' ')}`,
       'find api/dist infra/build -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum',
       '} > build/SHA256SUMS',
       'cat build/SHA256SUMS',
@@ -309,6 +414,69 @@ describe('the build job', () => {
     const digest = build.steps.find((step) => step.env?.['DIGEST'] !== undefined);
     expect(digest?.env).toEqual({ DIGEST: '${{ steps.upload.outputs.artifact-digest }}' });
     expect(lines(digest?.run)).toEqual([`printf 'Artifact \`release\`, SHA-256 digest: \`%s\`\\n' "$DIGEST" >> "$GITHUB_STEP_SUMMARY"`]);
+  });
+});
+
+describe('the Python packages', () => {
+  const pythonLines = allSteps.flatMap(({ id, step }) => lines(step.run).flatMap((line) => (pythonInstaller.test(line) ? [{ id, line }] : [])));
+
+  it('are told apart from other commands', () => {
+    const installs = [
+      'pip install cfn-lint',
+      'pip3 install -r requirements.txt',
+      'pip3.12 install requests',
+      'pipx run --spec cfn-lint==1.2.3 cfn-lint x.yaml',
+      'python3 -m pip install cfn-lint',
+      'python3 -mpip install requests',
+      '"$RUNNER_TEMP/v/bin/python" -m pip install -r r.txt',
+      '"$RUNNER_TEMP/v/bin/pip" install cfn-lint',
+      '"$RUNNER_TEMP/v/bin/pip3.12" install requests',
+      'uv pip install cfn-lint',
+      'uvx cfn-lint x.yaml',
+      'sudo easy_install cfn-lint',
+      'python -m pipx run cfn-lint',
+      'pipenv install requests',
+      'poetry install',
+      'pdm add requests',
+      'conda install -y requests',
+      '"$HOME/bin/mamba" install requests',
+    ];
+    const others = [
+      'python3 -m venv "$RUNNER_TEMP/cfn-lint"',
+      '"$RUNNER_TEMP/cfn-lint/bin/cfn-lint" x.yaml',
+      'pnpm install --frozen-lockfile',
+      'echo pipeline',
+      'zip -r -X ../site.zip .',
+      'pnpm exec playwright install --with-deps chromium webkit',
+    ];
+    expect(installs.filter((line) => !pythonInstaller.test(line))).toEqual([]);
+    expect(others.filter((line) => pythonInstaller.test(line))).toEqual([]);
+  });
+
+  it("are installed only once, in the build job, by pip in hash-checking mode, wheels only, from the linter's requirements file", () => {
+    expect(pythonLines.filter(({ line }) => !hashCheckedInstall.test(line))).toEqual([]);
+    expect(pythonLines.map(({ id, line }) => [id, hashCheckedInstall.exec(line)?.[1]])).toEqual([['build', linterRequirements]]);
+  });
+});
+
+describe("the linter's requirements", () => {
+  const entries = requirementEntries(requirementsText);
+
+  it('pin every package of the tree by version and by the SHA-256 hashes of its files, with no option, index, link or editable entry', () => {
+    expect(entries.length).toBeGreaterThan(1);
+    expect(entries.filter((entry) => !pinnedEntry.test(entry))).toEqual([]);
+  });
+
+  it('pin cfn-lint at the exact version the input names, the one package it names', () => {
+    const input = requirementEntries(inputText);
+    expect(input).toEqual([expect.stringMatching(/^cfn-lint==\d+\.\d+\.\d+$/)]);
+    const version = String(input[0]).slice('cfn-lint=='.length);
+    expect(entries.filter((entry) => entry.startsWith('cfn-lint=='))).toEqual([expect.stringMatching(new RegExp(`^cfn-lint==${version.replaceAll('.', '\\.')} `))]);
+  });
+
+  it('say at their top, as the input does, the command that writes them again with the hashes', () => {
+    expect(comments(requirementsText).slice(0, 2)).toEqual(['This file was autogenerated by uv via the following command:', compileCommand]);
+    expect(comments(inputText)).toContain(compileCommand);
   });
 });
 
@@ -355,11 +523,12 @@ describe.each(deployJobs)('%s', (id, environment, needs) => {
     for (const [index, step] of job.steps.entries()) expect(step.run ?? '', `step ${index}`).not.toMatch(installer);
   });
 
-  it('downloads the release, checks it, gets credentials, checks them, updates the stack, then deploys the apps', () => {
+  it('downloads the release, checks it, gets credentials, checks them, updates the stack, deploys the apps, then checks the hosts', () => {
     expect(job.steps.map((step) => (step.uses === undefined ? 'run' : step.uses.split('@')[0]))).toEqual([
       'actions/download-artifact',
       'run',
       'aws-actions/configure-aws-credentials',
+      'run',
       'run',
       'run',
       'run',
@@ -426,9 +595,20 @@ describe.each(deployJobs)('%s', (id, environment, needs) => {
   });
 
   it('deploys portal, admin and site, in that order, each with exactly APP_NAME and APP_ID_OUTPUT and one shared script', () => {
-    expect(job.steps.slice(6).map((step) => step.env)).toEqual(apps);
-    const scripts = new Set(deployJobs.flatMap(([deployJob]) => (jobs[deployJob] as Job).steps.slice(6).map((step) => step.run)));
+    expect(job.steps.slice(6, 9).map((step) => step.env)).toEqual(apps);
+    const scripts = new Set(deployJobs.flatMap(([deployJob]) => (jobs[deployJob] as Job).steps.slice(6, 9).map((step) => step.run)));
     expect(scripts.size).toBe(1);
+  });
+
+  it("ends with the check of the deployed hosts, with this run's commit and the one shared script", () => {
+    const last = job.steps.at(-1) as Step;
+    expect(job.steps.filter((step) => step.name === 'Check the deployed hosts')).toEqual([last]);
+    expect(Object.keys(last).sort()).toEqual(['env', 'name', 'run']);
+    expect(last.env).toEqual({ EXPECTED_COMMIT: '${{ github.sha }}' });
+    expect(last.run).toBe((jobs['deploy-dev'] as Job).steps.at(-1)?.run);
+    const node = doc.getIn(['jobs', id, 'steps', job.steps.length - 1, 'run'], true);
+    if (id === 'deploy-dev') expect(isScalar(node) ? node.anchor : undefined).toBe('check-hosts');
+    else expect(isAlias(node) ? node.source : undefined).toBe('check-hosts');
   });
 });
 
@@ -551,6 +731,206 @@ describe('the app deploy script', () => {
       'echo "::error::The deployment of the $APP_NAME app did not finish within 15 minutes; its last status was $status."',
       'exit 1',
       'fi',
+      'sleep 10',
+      'done',
+    ]);
+  });
+});
+
+describe('the host check script', () => {
+  const text = ((jobs['deploy-dev'] as Job).steps.at(-1) as Step).run ?? '';
+  const script = lines(text).filter((line) => !line.startsWith('#'));
+  const index = (line: string): number => script.indexOf(line);
+  const firstIndex = (pattern: RegExp): number => script.findIndex((line) => pattern.test(line));
+
+  it('runs with set -euo pipefail and never traces', () => {
+    expect(script[0]).toBe('set -euo pipefail');
+    expect(text).not.toMatch(/\bset\s+-[a-z]*x|xtrace/);
+  });
+
+  it('reads the hosts from build/hosts-$SITE_ENV.txt, names neither environment, and reads only SITE_ENV, EXPECTED_COMMIT and SECONDS', () => {
+    expect(script[1]).toBe('hosts_file="build/hosts-$SITE_ENV.txt"');
+    expect(text).not.toMatch(/msp-(?:dev|prod)|mspfleetservice/);
+    const variables = new Set([...text.matchAll(/\$\{?([A-Z][A-Z0-9_]*)/g)].map((match) => match[1]));
+    expect([...variables].sort()).toEqual(['EXPECTED_COMMIT', 'SECONDS', 'SITE_ENV']);
+  });
+
+  it('fails on a missing hosts file or an invalid commit before its first request', () => {
+    const missing = index('if ! [ -f "$hosts_file" ]; then');
+    const commit = index('if ! [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then');
+    const firstRequest = firstIndex(/^status="\$\(get /);
+    expect(missing).toBeGreaterThan(0);
+    expect(commit).toBeGreaterThan(missing);
+    expect(block(script, missing)).toContain('exit 1');
+    expect(block(script, commit)).toContain('exit 1');
+    expect(firstRequest).toBeGreaterThan(commit);
+  });
+
+  it('accepts the hosts of both environment files, and fails on any other host or name', () => {
+    const pattern = /^host_pattern='(.*)'$/.exec(script.find((line) => line.startsWith('host_pattern=')) ?? '')?.[1] ?? '';
+    const host = new RegExp(pattern);
+    for (const name of SITE_ENV_NAMES) {
+      for (const line of checkHosts(readSiteEnv(name)).trimEnd().split('\n')) expect(line.split(' ')[1], line).toMatch(host);
+    }
+    for (const bad of ['', 'example', 'example.test/path', 'example.test:443', 'https://example.test', 'a b.example', '-a.example', 'a-.example', 'A.example', 'a..example', 'a.example.']) {
+      expect(bad).not.toMatch(host);
+    }
+    expect(block(script, index('if ! [[ "$host" =~ $host_pattern ]]; then'))).toContain('exit 1');
+    expect(script).toContain('*) echo "::error::$hosts_file names an unknown host, $name."; exit 1 ;;');
+    expect(block(script, index('if [ -z "$site_host" ] || [ -z "$portal_host" ] || [ -z "$admin_host" ] || [ -z "$api_host" ]; then'))).toContain('exit 1');
+  });
+
+  it('sends only GET requests over HTTPS, each with --max-time, and no body, no method, no redirect and no AWS call', () => {
+    const curl = script.filter((line) => /\bcurl\b/.test(line));
+    expect(curl).toHaveLength(1);
+    expect(curl[0]).toMatch(/^curl .*--proto '=https' --max-time 10 .*"\$@" \|\| true$/);
+    // The options of curl, and the options each call of get passes on to it.
+    const requests = [...curl, ...script.filter((line) => /\$\(get /.test(line))];
+    expect(requests).toHaveLength(4);
+    for (const line of requests) {
+      expect(line).not.toMatch(/\s(?:-X|--request|-d|--data[\w-]*|-F|--form[\w-]*|-T|--upload-file|-I|--head|-G|--get|-K|--config|-L|--location|-u|--user|-b|--cookie)(?=[\s=]|$)/);
+    }
+    expect(text).not.toMatch(/\b(?:PUT|POST|PATCH|DELETE|HEAD|OPTIONS)\b/);
+    expect(text).not.toMatch(/\b(?:wget|nc|ncat|telnet|openssl)\s/);
+    for (const line of script) expect(line).not.toMatch(awsCommand);
+  });
+
+  it('requests the home page and the marker of each app and /api/me, and no login route', () => {
+    const urls = script.filter((line) => line.startsWith('url='));
+    expect(urls).toEqual(['url="https://$app_host/"', 'url="https://$app_host/version.txt"', 'url="https://$api_host/api/me"']);
+    expect(text).not.toMatch(/\/api\/auth\/|login/i);
+    expect(script).toContain(
+      'pending=("home $site_host" "marker $site_host" "home $portal_host" "marker $portal_host" "home $admin_host" "marker $admin_host" "me $portal_host" "me $admin_host")',
+    );
+  });
+
+  it("passes a marker only when it holds exactly this run's commit and a newline", () => {
+    const compare = index(`if ! printf '%s\\n' "$EXPECTED_COMMIT" | cmp -s - "$body"; then`);
+    expect(compare).toBeGreaterThan(index('url="https://$app_host/version.txt"'));
+    expect(block(script, compare)).toContain('return 1');
+  });
+
+  it('passes /api/me, sent as each app sends it, only on 401 with the JSON code signed_out and Cache-Control: no-store', () => {
+    expect(script).toContain(`status="$(get -H "Origin: https://$app_host" -H 'X-Portal-Request: 1' "$url")"`);
+    expect(script).toContain('if [ "$status" != 401 ]; then result="GET $url from https://$app_host answered $status, not 401."; return 1; fi');
+    expect(
+      block(script, index(`if ! has_header 'content-type: application/json; charset=utf-8' || ! [[ "$(cat "$body")" == *'"error":{"code":"signed_out"'* ]]; then`)),
+    ).toContain('return 1');
+    expect(block(script, index(`if ! has_header 'cache-control: no-store'; then`))).toContain('return 1');
+  });
+
+  it('tries a failed check again every 10 seconds, fails after 5 minutes, and passes only when every check has passed', () => {
+    expect(script).toContain('deadline=$((SECONDS + 300))');
+    expect(script).toContain('sleep 10');
+    expect(block(script, index('if [ "$SECONDS" -ge "$deadline" ]; then'))).toContain('exit 1');
+    expect(script.filter((line) => line === 'exit 0')).toHaveLength(1);
+    expect(block(script, index('if [ "${#failed[@]}" -eq 0 ]; then'))).toContain('exit 0');
+  });
+
+  it('holds exactly these lines, so that no added line can skip a check, pass early or send anything else', () => {
+    expect(script).toEqual([
+      'set -euo pipefail',
+      'hosts_file="build/hosts-$SITE_ENV.txt"',
+      'if ! [ -f "$hosts_file" ]; then',
+      'echo "::error::The release artifact has no $hosts_file."',
+      'exit 1',
+      'fi',
+      'if ! [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then',
+      'echo "::error::The run has no full commit ID to check the build markers against."',
+      'exit 1',
+      'fi',
+      `host_pattern='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'`,
+      `site_host='' portal_host='' admin_host='' api_host=''`,
+      'while read -r name host; do',
+      'if ! [[ "$host" =~ $host_pattern ]]; then',
+      'echo "::error::$hosts_file has no valid host for $name."',
+      'exit 1',
+      'fi',
+      'case "$name" in',
+      'site) site_host="$host" ;;',
+      'portal) portal_host="$host" ;;',
+      'admin) admin_host="$host" ;;',
+      'api) api_host="$host" ;;',
+      '*) echo "::error::$hosts_file names an unknown host, $name."; exit 1 ;;',
+      'esac',
+      'done < "$hosts_file"',
+      'if [ -z "$site_host" ] || [ -z "$portal_host" ] || [ -z "$admin_host" ] || [ -z "$api_host" ]; then',
+      'echo "::error::$hosts_file does not name all four hosts: site, portal, admin and api."',
+      'exit 1',
+      'fi',
+      'body="$(mktemp)"',
+      'headers="$(mktemp)"',
+      `trap 'rm -f "$body" "$headers"' EXIT`,
+      'get() {',
+      `curl --silent --show-error --proto '=https' --max-time 10 --output "$body" --dump-header "$headers" --write-out '%{http_code}' "$@" || true`,
+      '}',
+      'has_header() {',
+      'local text',
+      `text="$(tr -d '\\r' < "$headers" | tr '[:upper:]' '[:lower:]')"`,
+      `[[ $'\\n'"$text"$'\\n' == *$'\\n'"$1"$'\\n'* ]]`,
+      '}',
+      'check() {',
+      'local kind="${1%% *}" app_host="${1#* }" url status found',
+      'case "$kind" in',
+      'home)',
+      'url="https://$app_host/"',
+      'status="$(get "$url")"',
+      'if [ "$status" != 200 ]; then result="GET $url answered $status, not 200."; return 1; fi',
+      'result="GET $url answered 200."',
+      ';;',
+      'marker)',
+      'url="https://$app_host/version.txt"',
+      'status="$(get "$url")"',
+      'if [ "$status" != 200 ]; then result="GET $url answered $status, not 200."; return 1; fi',
+      `if ! printf '%s\\n' "$EXPECTED_COMMIT" | cmp -s - "$body"; then`,
+      `found="$(head -c 40 "$body" | tr -cd '0-9a-z')"`,
+      `result="GET $url does not hold this run's commit $EXPECTED_COMMIT; it holds \${found:-nothing}."`,
+      'return 1',
+      'fi',
+      `result="GET $url answered 200 with this run's commit."`,
+      ';;',
+      'me)',
+      'url="https://$api_host/api/me"',
+      `status="$(get -H "Origin: https://$app_host" -H 'X-Portal-Request: 1' "$url")"`,
+      'if [ "$status" != 401 ]; then result="GET $url from https://$app_host answered $status, not 401."; return 1; fi',
+      `if ! has_header 'content-type: application/json; charset=utf-8' || ! [[ "$(cat "$body")" == *'"error":{"code":"signed_out"'* ]]; then`,
+      'result="GET $url from https://$app_host answered 401 without the JSON code signed_out."',
+      'return 1',
+      'fi',
+      `if ! has_header 'cache-control: no-store'; then`,
+      'result="GET $url from https://$app_host answered 401 without Cache-Control: no-store."',
+      'return 1',
+      'fi',
+      'result="GET $url from https://$app_host answered 401 signed_out with Cache-Control: no-store."',
+      ';;',
+      'esac',
+      '}',
+      'pending=("home $site_host" "marker $site_host" "home $portal_host" "marker $portal_host" "home $admin_host" "marker $admin_host" "me $portal_host" "me $admin_host")',
+      'deadline=$((SECONDS + 300))',
+      'while :; do',
+      'failed=()',
+      'reasons=()',
+      'for item in "${pending[@]}"; do',
+      'if check "$item"; then',
+      'echo "Passed: $result"',
+      'else',
+      'echo "Not yet: $result"',
+      'failed+=("$item")',
+      'reasons+=("$result")',
+      'fi',
+      'done',
+      'if [ "${#failed[@]}" -eq 0 ]; then',
+      `echo "The deployed hosts of $SITE_ENV answer as this run's build should."`,
+      'exit 0',
+      'fi',
+      'if [ "$SECONDS" -ge "$deadline" ]; then',
+      'for reason in "${reasons[@]}"; do',
+      'echo "::error::$reason"',
+      'done',
+      'echo "::error::The deployed hosts of $SITE_ENV did not pass the check within 5 minutes. Nothing rolls back by itself."',
+      'exit 1',
+      'fi',
+      'pending=("${failed[@]}")',
       'sleep 10',
       'done',
     ]);

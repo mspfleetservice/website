@@ -1,0 +1,14 @@
+# The template linter of the build job in .github/workflows/deploy.yml, at
+# the version in use. requirements.txt next to this file pins it and every
+# package it needs, each by version and by the SHA-256 hashes of its files,
+# and the job installs from that file with pip install --require-hashes.
+#
+# To update the linter, change the version below, then run from the
+# repository root (uv, https://docs.astral.sh/uv/pip/compile/):
+#
+#   uv pip compile --universal --python-version 3.12 --only-binary :all: --generate-hashes --exclude-newer P7D --output-file .github/cfn-lint/requirements.txt .github/cfn-lint/requirements.in
+#
+# It resolves the whole tree again for Python 3.12 and later on every
+# platform, from wheels only, from files published at least 7 days before,
+# and writes each pinned version with the hashes of all its files.
+cfn-lint==1.60.1

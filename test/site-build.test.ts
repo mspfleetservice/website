@@ -5,11 +5,15 @@
  * and their assets, with no page under portal/, admin/ or signed-out/ (section
  * 6.9); each app holds exactly its own pages, and no page of the marketing
  * site. Each build's _astro/ folder holds only assets, and the site's holds no
- * script, so no app code ships with it.
+ * script, so no app code ships with it. Every build also holds the build
+ * marker version.txt (section 8.5), which the last step of each deploy job
+ * reads: the commit the workflow gives the build, or local, and a newline.
  */
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { beforeAll, describe, expect, inject, it } from 'vitest';
+import { options } from '../src/data/options';
+import { MARKER_FILE, buildCommit, markerText } from '../src/lib/deploy-check';
 import { SITE_APPS, type SiteApp } from '../src/lib/site-app';
 import { attribute, loadPage } from './html';
 
@@ -25,8 +29,8 @@ function files(dir: string, under = dir): string[] {
 }
 
 const PAGES: Record<SiteApp, string[]> = {
-  site: ['404.html', 'favicon.svg', 'index.html', 'robots.txt'],
-  portal: ['404.html', 'favicon.svg', 'index.html', 'robots.txt', 'signed-out/index.html', 'signed-out/no-access/index.html'],
+  site: ['404.html', 'favicon.svg', 'index.html', 'robots.txt', 'version.txt'],
+  portal: ['404.html', 'favicon.svg', 'index.html', 'robots.txt', 'signed-out/index.html', 'signed-out/no-access/index.html', 'version.txt'],
   admin: [
     '404.html',
     'customer/index.html',
@@ -35,6 +39,7 @@ const PAGES: Record<SiteApp, string[]> = {
     'robots.txt',
     'signed-out/index.html',
     'signed-out/no-access/index.html',
+    'version.txt',
   ],
 };
 
@@ -51,7 +56,7 @@ describe('the three builds (sections 3.2, 6)', () => {
     expect(inject('distDir')).toBe(dirs.site);
   });
 
-  it('each hold exactly their pages, the icon and robots.txt, besides _astro/', () => {
+  it('each hold exactly their pages, the icon, robots.txt and the build marker version.txt, besides _astro/', () => {
     for (const app of SITE_APPS) expect(files(dirs[app]), app).toEqual(PAGES[app]);
   });
 
@@ -65,6 +70,21 @@ describe('the three builds (sections 3.2, 6)', () => {
         expect(name, `${app} ${name}`).toMatch(/\.(js|woff2|svg)$/);
       }
     }
+  });
+});
+
+describe('the build marker version.txt (section 8.5)', () => {
+  it('is the same in the three builds: a full commit ID or local, and a newline', () => {
+    expect(MARKER_FILE).toBe('version.txt');
+    const markers = SITE_APPS.map((app) => readFileSync(join(dirs[app], MARKER_FILE), 'utf8'));
+    expect(markers[0]).toMatch(/^(?:[0-9a-f]{40}|local)\n$/);
+    expect(markers).toEqual(SITE_APPS.map(() => markers[0]));
+  });
+
+  it("is, in the builds the tests make on the side, the commit of the tests' SITE_COMMIT, or local without one", () => {
+    // The design the fullSite switch does not pick, and the options build, are always built for the tests.
+    const side = [options.fullSite ? inject('cardDistDir') : inject('fullSiteDistDir'), inject('optionsDistDir')];
+    for (const dir of side) expect(readFileSync(join(dir, MARKER_FILE), 'utf8'), dir).toBe(markerText(buildCommit(process.env.SITE_COMMIT)));
   });
 });
 

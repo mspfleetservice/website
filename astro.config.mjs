@@ -2,12 +2,15 @@
 import { createHash } from 'node:crypto';
 import { defineConfig } from 'astro/config';
 import { options } from './src/data/options.ts';
+import { buildCommit, buildMarker } from './src/lib/deploy-check.ts';
 import { readSiteEnv } from './src/lib/site-env.ts';
 import { appHost, appPaths, readSiteApp } from './src/lib/site-app.ts';
 import { noJsScript } from './src/scripts/no-js.mjs';
 
 const env = readSiteEnv(process.env.SITE_ENV ?? 'msp-prod');
 const app = readSiteApp(process.env.SITE_APP ?? 'site');
+// The commit the workflow builds, which the build marker version.txt carries.
+const commit = buildCommit(process.env.SITE_COMMIT);
 /**
  * The site's source folder follows the fullSite switch of src/data/options.ts:
  * src/, the full site, when it is on, and src/card/, the one-screen card, when
@@ -29,6 +32,7 @@ export default defineConfig({
   ...paths,
   build: { inlineStylesheets: 'always' },
   devToolbar: { enabled: false },
+  integrations: [buildMarker(commit)],
   security: {
     csp: {
       directives: [

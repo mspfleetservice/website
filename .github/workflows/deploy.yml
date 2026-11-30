@@ -1,4 +1,7 @@
-# Build once, deploy the same files twice (section 8.5 of the specification).
+# One build job makes one artifact (section 8.5 of the specification): each
+# app is built once for each environment from the run's commit, the unit and
+# browser tests check the msp-prod builds, and the API bundle and the
+# templates' source are the same for both accounts.
 #
 # The build job builds and tests the three apps of both environments (site,
 # the marketing site; portal, the customers' receipts; admin, the shop's
@@ -10,7 +13,9 @@
 # it in the run (the required reviewer of the msp-prod environment). Each
 # deploy job updates the app stack, then deploys portal, admin and site, in
 # that order. The deploy jobs check out no code and install no packages, so
-# no package code ever runs with AWS credentials.
+# no package code ever runs with AWS credentials. The artifact also holds
+# the hosts file of each environment, and each deploy job ends by checking
+# the deployed hosts.
 #
 # Every action is pinned to the full commit SHA of its release tag, with the
 # version in a trailing comment, and the token gets the least it needs
@@ -77,22 +82,30 @@ jobs:
         run: pnpm render
 
       # pnpm build writes the three apps into dist/site, dist/portal and
-      # dist/admin, and pnpm validate checks the HTML of all three.
+      # dist/admin, and pnpm validate checks the HTML of all three. Each app's
+      # build carries the build marker version.txt with SITE_COMMIT, the
+      # commit of this run, and scripts/deploy-hosts.ts writes the hosts that
+      # the deploy job of the environment checks, build/hosts-<env>.txt
+      # (src/lib/deploy-check.ts).
       - name: Build the three msp-dev apps
         env:
           SITE_ENV: msp-dev
+          SITE_COMMIT: ${{ github.sha }}
         run: |
           pnpm build
           pnpm validate
           mkdir -p build/site && mv dist build/site/msp-dev
+          node scripts/deploy-hosts.ts > build/hosts-msp-dev.txt
 
       - name: Build the three msp-prod apps
         env:
           SITE_ENV: msp-prod
+          SITE_COMMIT: ${{ github.sha }}
         run: |
           pnpm build
           pnpm validate
           mkdir -p build/site && mv dist build/site/msp-prod
+          node scripts/deploy-hosts.ts > build/hosts-msp-prod.txt
 
       - name: Build the API
         run: pnpm --filter api build
@@ -116,9 +129,18 @@ jobs:
       - name: Test the API, with coverage
         run: pnpm --filter api test:coverage
 
-      # https://pipx.pypa.io/stable/reference/examples.html
+      # cfn-lint runs in a fresh virtual environment, installed from
+      # .github/cfn-lint/requirements.txt, which pins it and every package it
+      # needs by version and by the hashes of their files. In hash-checking
+      # mode pip refuses a file whose hash is not listed and a dependency the
+      # file does not list, and --only-binary :all: takes wheels only, so no
+      # package is built from source
+      # (https://pip.pypa.io/en/stable/topics/secure-installs/).
       - name: Lint the ten rendered templates
-        run: pipx run --spec cfn-lint==1.60.1 cfn-lint infra/build/msp-dev/*.yaml infra/build/msp-prod/*.yaml
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cfn-lint"
+          "$RUNNER_TEMP/cfn-lint/bin/python" -m pip install --require-hashes --only-binary :all: -r .github/cfn-lint/requirements.txt
+          "$RUNNER_TEMP/cfn-lint/bin/cfn-lint" infra/build/msp-dev/*.yaml infra/build/msp-prod/*.yaml
 
       - name: Test the store against DynamoDB local
         env:
@@ -155,12 +177,14 @@ jobs:
           done
 
       # From the repository root, so that every listed path is relative to it.
-      # The six zips are named one by one, so a missing one fails here.
+      # The six zips and the two hosts files are named one by one, so a
+      # missing one fails here.
       - name: Write the checksum list
         run: |
           {
             sha256sum build/site-msp-dev.zip build/portal-msp-dev.zip build/admin-msp-dev.zip \
-              build/site-msp-prod.zip build/portal-msp-prod.zip build/admin-msp-prod.zip
+              build/site-msp-prod.zip build/portal-msp-prod.zip build/admin-msp-prod.zip \
+              build/hosts-msp-dev.txt build/hosts-msp-prod.txt
             find api/dist infra/build -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
           } > build/SHA256SUMS
           cat build/SHA256SUMS
@@ -175,6 +199,8 @@ jobs:
           path: |
             build/*-msp-dev.zip
             build/*-msp-prod.zip
+            build/hosts-msp-dev.txt
+            build/hosts-msp-prod.txt
             build/SHA256SUMS
             api/dist/
             infra/build/
@@ -336,6 +362,160 @@ jobs:
           APP_ID_OUTPUT: AppId
         run: *deploy-app
 
+      # The last step: a deployment test of what the job deployed
+      # (https://dora.dev/capabilities/deployment-automation/), with GET
+      # requests only, read from the hosts file build/hosts-$SITE_ENV.txt that
+      # the build wrote. Both deploy jobs run the same script, written once
+      # under the YAML anchor check-hosts. It passes once
+      # - the home page of the site, the customer app and the admin app each
+      #   answers 200;
+      # - each one's build marker, /version.txt, answers 200 with this run's
+      #   commit, EXPECTED_COMMIT (github.sha, which a re-run keeps:
+      #   https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs);
+      # - GET /api/me without a cookie, sent as each app sends it (its Origin
+      #   and X-Portal-Request: 1), answers 401 with the JSON code signed_out
+      #   and Cache-Control: no-store.
+      # The site's home page is the design the fullSite switch publishes, the
+      # card while it is off; either answers / with 200. The site's robots.txt
+      # asks every crawler other than Googlebot, Bingbot and Applebot to fetch
+      # nothing, and X-Robots-Tag asks search engines not to list an answer.
+      # Neither touches this check: it sends eight fixed requests and follows
+      # no link, so it is no crawler; robots.txt rules "are not a form of
+      # access authorization" (RFC 9309,
+      # https://www.rfc-editor.org/rfc/rfc9309#section-1); and Amplify serves
+      # every file of a build to any client alike.
+      # A check that fails is tried again every 10 seconds, and 5 minutes
+      # without every check passing fails the job; every request ends after
+      # 10 seconds at most, so the step ends within about 390 seconds (300,
+      # one 10-second pause, then one last round of eight requests of at most
+      # 10 seconds each). Amplify documents that a deployment clears the
+      # edge cache only for CI/CD deployments
+      # (https://docs.aws.amazon.com/amplify/latest/userguide/caching.html),
+      # so the wait covers an edge that serves the new files late.
+      #
+      # No request goes to /api/auth/customer/login or /api/auth/admin/login,
+      # because each request there writes a login-state item to the table
+      # (api/src/lib/oidc.ts), and none goes to the sign-in hosts, whose
+      # answers Cognito does not document. The check does not sign in, upload
+      # or read a receipt. A failed check fails the job: in deploy-dev,
+      # deploy-prod then does not run; in deploy-prod, the run fails and
+      # nothing rolls back by itself (README.md, "Deploys and rollback").
+      - name: Check the deployed hosts
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: &check-hosts |
+          set -euo pipefail
+          hosts_file="build/hosts-$SITE_ENV.txt"
+          if ! [ -f "$hosts_file" ]; then
+            echo "::error::The release artifact has no $hosts_file."
+            exit 1
+          fi
+          if ! [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The run has no full commit ID to check the build markers against."
+            exit 1
+          fi
+          host_pattern='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+          site_host='' portal_host='' admin_host='' api_host=''
+          while read -r name host; do
+            if ! [[ "$host" =~ $host_pattern ]]; then
+              echo "::error::$hosts_file has no valid host for $name."
+              exit 1
+            fi
+            case "$name" in
+              site) site_host="$host" ;;
+              portal) portal_host="$host" ;;
+              admin) admin_host="$host" ;;
+              api) api_host="$host" ;;
+              *) echo "::error::$hosts_file names an unknown host, $name."; exit 1 ;;
+            esac
+          done < "$hosts_file"
+          if [ -z "$site_host" ] || [ -z "$portal_host" ] || [ -z "$admin_host" ] || [ -z "$api_host" ]; then
+            echo "::error::$hosts_file does not name all four hosts: site, portal, admin and api."
+            exit 1
+          fi
+
+          body="$(mktemp)"
+          headers="$(mktemp)"
+          trap 'rm -f "$body" "$headers"' EXIT
+          # One GET over HTTPS, which ends after 10 seconds at most: no option
+          # changes the method or sends a body, and no redirect is followed.
+          # Prints the status code, or 000 when no answer came.
+          get() {
+            curl --silent --show-error --proto '=https' --max-time 10 --output "$body" --dump-header "$headers" --write-out '%{http_code}' "$@" || true
+          }
+          # Whether the last answer carries the header line $1, in lowercase.
+          has_header() {
+            local text
+            text="$(tr -d '\r' < "$headers" | tr '[:upper:]' '[:lower:]')"
+            [[ $'\n'"$text"$'\n' == *$'\n'"$1"$'\n'* ]]
+          }
+          # Runs the check $1 ("<kind> <app host>") and sets result to what it found.
+          check() {
+            local kind="${1%% *}" app_host="${1#* }" url status found
+            case "$kind" in
+              home)
+                url="https://$app_host/"
+                status="$(get "$url")"
+                if [ "$status" != 200 ]; then result="GET $url answered $status, not 200."; return 1; fi
+                result="GET $url answered 200."
+                ;;
+              marker)
+                url="https://$app_host/version.txt"
+                status="$(get "$url")"
+                if [ "$status" != 200 ]; then result="GET $url answered $status, not 200."; return 1; fi
+                if ! printf '%s\n' "$EXPECTED_COMMIT" | cmp -s - "$body"; then
+                  found="$(head -c 40 "$body" | tr -cd '0-9a-z')"
+                  result="GET $url does not hold this run's commit $EXPECTED_COMMIT; it holds ${found:-nothing}."
+                  return 1
+                fi
+                result="GET $url answered 200 with this run's commit."
+                ;;
+              me)
+                url="https://$api_host/api/me"
+                status="$(get -H "Origin: https://$app_host" -H 'X-Portal-Request: 1' "$url")"
+                if [ "$status" != 401 ]; then result="GET $url from https://$app_host answered $status, not 401."; return 1; fi
+                if ! has_header 'content-type: application/json; charset=utf-8' || ! [[ "$(cat "$body")" == *'"error":{"code":"signed_out"'* ]]; then
+                  result="GET $url from https://$app_host answered 401 without the JSON code signed_out."
+                  return 1
+                fi
+                if ! has_header 'cache-control: no-store'; then
+                  result="GET $url from https://$app_host answered 401 without Cache-Control: no-store."
+                  return 1
+                fi
+                result="GET $url from https://$app_host answered 401 signed_out with Cache-Control: no-store."
+                ;;
+            esac
+          }
+
+          pending=("home $site_host" "marker $site_host" "home $portal_host" "marker $portal_host" "home $admin_host" "marker $admin_host" "me $portal_host" "me $admin_host")
+          deadline=$((SECONDS + 300))
+          while :; do
+            failed=()
+            reasons=()
+            for item in "${pending[@]}"; do
+              if check "$item"; then
+                echo "Passed: $result"
+              else
+                echo "Not yet: $result"
+                failed+=("$item")
+                reasons+=("$result")
+              fi
+            done
+            if [ "${#failed[@]}" -eq 0 ]; then
+              echo "The deployed hosts of $SITE_ENV answer as this run's build should."
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              for reason in "${reasons[@]}"; do
+                echo "::error::$reason"
+              done
+              echo "::error::The deployed hosts of $SITE_ENV did not pass the check within 5 minutes. Nothing rolls back by itself."
+              exit 1
+            fi
+            pending=("${failed[@]}")
+            sleep 10
+          done
+
   # The same steps as deploy-dev; its SITE_ENV, msp-prod, names every file it
   # deploys. The job waits until the owner approves it in the run; a rejection
   # fails the run and deploys nothing, and a job not approved within 30 days
@@ -420,3 +600,8 @@ jobs:
           APP_NAME: site
           APP_ID_OUTPUT: AppId
         run: *deploy-app
+
+      - name: Check the deployed hosts
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: *check-hosts
